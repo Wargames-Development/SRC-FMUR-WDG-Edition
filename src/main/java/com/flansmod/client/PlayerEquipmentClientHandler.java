@@ -8,41 +8,88 @@ import com.flansmod.common.teams.PlayerEquipmentInventory;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.inventory.GuiContainerCreative;
 import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.client.model.ModelBiped;
 import net.minecraft.client.renderer.entity.RenderPlayer;
+import net.minecraft.client.renderer.texture.ITextureObject;
+import net.minecraft.client.renderer.texture.SimpleTexture;
+import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.renderer.texture.TextureUtil;
+import net.minecraft.client.resources.IResource;
+import net.minecraft.client.resources.IResourceManager;
+import net.minecraft.client.resources.data.TextureMetadataSection;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.Slot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.IIcon;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.client.event.TextureStitchEvent;
 import org.lwjgl.opengl.GL11;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
 
 /** Client presentation for the custom player equipment slots. */
 @SideOnly(Side.CLIENT)
 public final class PlayerEquipmentClientHandler {
     // Match the vanilla creative layout without replacing its screen class. NEI,
     // MouseTweaks and InventoryTweaks use exact-class checks for creative handling.
-    private static final int CREATIVE_WIDTH = 195;
-    private static final int CREATIVE_HEIGHT = 136;
     private static final int EQUIPMENT_X = 117;
     private static final int NIGHT_VISION_Y = 6;
     private static final int FACE_Y = 33;
+    private static final ResourceLocation SURVIVAL_INVENTORY_TEXTURE =
+            new ResourceLocation("textures/gui/container/inventory.png");
+    private IIcon nightVisionSlotIcon;
+    private IIcon faceSlotIcon;
     private GuiContainerCreative creativeScreen;
     private ItemStack lastNightVision;
     private ItemStack lastFace;
 
     @SubscribeEvent
     public void onGuiOpen(GuiOpenEvent event) {
-        if (event.gui instanceof GuiInventory && !(event.gui instanceof EquipmentGuiInventory)) {
-            event.gui = new EquipmentGuiInventory(net.minecraft.client.Minecraft.getMinecraft().thePlayer);
-        }
+        Minecraft minecraft = Minecraft.getMinecraft();
         creativeScreen = event.gui != null && event.gui.getClass() == GuiContainerCreative.class
                 ? (GuiContainerCreative)event.gui : null;
-        rememberEquipment(net.minecraft.client.Minecraft.getMinecraft().thePlayer);
+        if (creativeScreen != null) {
+            ResourceLocation location = new ResourceLocation("textures/gui/container/creative_inventory/tab_"
+                    + CreativeTabs.tabInventory.getBackgroundImageName());
+            installInventoryTexture(minecraft.getTextureManager(), location, true);
+        } else if (event.gui instanceof GuiInventory) {
+            installInventoryTexture(minecraft.getTextureManager(), SURVIVAL_INVENTORY_TEXTURE, false);
+        }
+        updateSlotIcons(minecraft.thePlayer);
+        rememberEquipment(minecraft.thePlayer);
+    }
+
+    @SubscribeEvent
+    public void registerSlotIcons(TextureStitchEvent.Pre event) {
+        if (event.map.getTextureType() == 1) {
+            nightVisionSlotIcon = event.map.registerIcon("flansmod:slot_night_vision");
+            faceSlotIcon = event.map.registerIcon("flansmod:slot_face");
+            updateSlotIcons(Minecraft.getMinecraft().thePlayer);
+        }
+    }
+
+    private void updateSlotIcons(EntityPlayer player) {
+        if (player == null) {
+            return;
+        }
+        for (Object object : player.inventoryContainer.inventorySlots) {
+            Slot slot = (Slot)object;
+            if (slot.inventory instanceof PlayerEquipmentInventory) {
+                slot.setBackgroundIcon(slot.getSlotIndex() == PlayerEquipmentInventory.NIGHT_VISION_SLOT
+                        ? nightVisionSlotIcon : faceSlotIcon);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -52,38 +99,72 @@ public final class PlayerEquipmentClientHandler {
         }
         int found = 0;
         for (Object object : creativeScreen.inventorySlots.inventorySlots) {
-            net.minecraft.inventory.Slot slot = (net.minecraft.inventory.Slot)object;
+            Slot slot = (Slot)object;
             if (slot.inventory instanceof PlayerEquipmentInventory) {
                 slot.xDisplayPosition = EQUIPMENT_X;
                 slot.yDisplayPosition = found == 0 ? NIGHT_VISION_Y : FACE_Y;
                 found++;
             }
         }
-        syncCreativeEquipment(net.minecraft.client.Minecraft.getMinecraft().thePlayer);
+        syncCreativeEquipment(Minecraft.getMinecraft().thePlayer);
     }
 
-    @SubscribeEvent
-    public void drawCreativeEquipment(GuiScreenEvent.DrawScreenEvent.Post event) {
-        if (event.gui != creativeScreen || creativeScreen == null) {
-            return;
-        }
-        int left = (creativeScreen.width - CREATIVE_WIDTH) / 2;
-        int top = (creativeScreen.height - CREATIVE_HEIGHT) / 2;
-        for (Object object : creativeScreen.inventorySlots.inventorySlots) {
-            net.minecraft.inventory.Slot slot = (net.minecraft.inventory.Slot)object;
-            if (slot.inventory instanceof PlayerEquipmentInventory) {
-                drawCreativeSlotBorder(left + slot.xDisplayPosition - 1, top + slot.yDisplayPosition - 1);
+    private static void installInventoryTexture(TextureManager textures, ResourceLocation location, boolean creative) {
+        ITextureObject previous = textures.getTexture(location);
+        if (previous == null || previous.getClass() == SimpleTexture.class) {
+            if (textures.loadTexture(location, new EquipmentInventoryTexture(location, creative)) && previous != null) {
+                ((SimpleTexture)previous).deleteGlTexture();
             }
         }
     }
 
-    private static void drawCreativeSlotBorder(int x, int y) {
-        // This event runs after items/tooltips. Draw only the one-pixel outer rim,
-        // never fill over an equipment item or its empty-slot background icon.
-        net.minecraft.client.gui.Gui.drawRect(x, y, x + 18, y + 1, 0xFF373737);
-        net.minecraft.client.gui.Gui.drawRect(x, y + 1, x + 1, y + 18, 0xFF373737);
-        net.minecraft.client.gui.Gui.drawRect(x + 17, y + 1, x + 18, y + 18, 0xFFFFFFFF);
-        net.minecraft.client.gui.Gui.drawRect(x + 1, y + 17, x + 17, y + 18, 0xFFFFFFFF);
+    private static final class EquipmentInventoryTexture extends SimpleTexture {
+        private final boolean creative;
+
+        private EquipmentInventoryTexture(ResourceLocation location, boolean creative) {
+            super(location);
+            this.creative = creative;
+        }
+
+        @Override
+        public void loadTexture(IResourceManager resources) throws IOException {
+            IResource resource = resources.getResource(textureLocation);
+            BufferedImage image;
+            try (InputStream input = resource.getInputStream()) {
+                image = ImageIO.read(input);
+            }
+            if (image == null) {
+                throw new IOException("Invalid inventory texture: " + textureLocation);
+            }
+            // Copy the active pack's armour slot wells into the same background pass.
+            if (image.getWidth() % 256 == 0 && image.getHeight() % 256 == 0) {
+                if (creative) {
+                    copySlot(image, 62, NIGHT_VISION_Y - 1, EQUIPMENT_X - 1, NIGHT_VISION_Y - 1);
+                    copySlot(image, 62, FACE_Y - 1, EQUIPMENT_X - 1, FACE_Y - 1);
+                } else {
+                    copySlot(image, 7, 7, 25, 43);
+                    copySlot(image, 7, 7, 25, 61);
+                }
+            }
+            TextureMetadataSection metadata = null;
+            try {
+                metadata = (TextureMetadataSection)resource.getMetadata("texture");
+            } catch (RuntimeException exception) {
+                FlansMod.logger.warn("Failed reading metadata of " + textureLocation, exception);
+            }
+            deleteGlTexture();
+            TextureUtil.uploadTextureImageAllocate(getGlTextureId(), image,
+                    metadata != null && metadata.getTextureBlur(), metadata != null && metadata.getTextureClamp());
+        }
+
+        private static void copySlot(BufferedImage image, int sourceX, int sourceY, int targetX, int targetY) {
+            int scaleX = image.getWidth() / 256;
+            int scaleY = image.getHeight() / 256;
+            int width = 18 * scaleX;
+            int height = 18 * scaleY;
+            int[] pixels = image.getRGB(sourceX * scaleX, sourceY * scaleY, width, height, null, 0, width);
+            image.setRGB(targetX * scaleX, targetY * scaleY, width, height, pixels, 0, width);
+        }
     }
 
     private void syncCreativeEquipment(EntityPlayer player) {
@@ -173,25 +254,6 @@ public final class PlayerEquipmentClientHandler {
             difference -= 360F;
         }
         return previous + partial * difference;
-    }
-
-    private static final class EquipmentGuiInventory extends GuiInventory {
-        private EquipmentGuiInventory(EntityPlayer player) {
-            super(player);
-        }
-
-        @Override
-        protected void drawGuiContainerBackgroundLayer(float partial, int mouseX, int mouseY) {
-            super.drawGuiContainerBackgroundLayer(partial, mouseX, mouseY);
-            drawSlotBorder(guiLeft + 25, guiTop + 43);
-            drawSlotBorder(guiLeft + 25, guiTop + 61);
-        }
-
-        private void drawSlotBorder(int x, int y) {
-            drawRect(x, y, x + 18, y + 18, 0xFF373737);
-            drawRect(x + 1, y + 1, x + 17, y + 17, 0xFF8B8B8B);
-            drawRect(x + 2, y + 2, x + 17, y + 17, 0xFF373737);
-        }
     }
 
 }
