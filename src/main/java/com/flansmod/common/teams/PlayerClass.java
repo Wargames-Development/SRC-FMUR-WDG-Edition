@@ -16,7 +16,9 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class PlayerClass extends InfoType
 {
@@ -24,6 +26,7 @@ public class PlayerClass extends InfoType
 	
 	public List<String[]> startingItemStrings = new ArrayList<String[]>();
 	public List<ItemStack> startingItems = new ArrayList<ItemStack>();
+	private final Set<String> reportedMissingItems = new HashSet<>();
 	public boolean horse = false;
 	
 	/** Override armour. If this is set, then it will override the team armour */
@@ -123,6 +126,7 @@ public class PlayerClass extends InfoType
 	{
 		if(world != null && world.isRemote)
 			return;
+		List<String> newMissingItems = new ArrayList<>();
 		try
 		{
 			
@@ -133,21 +137,34 @@ public class PlayerClass extends InfoType
 				int amount = 1;
 				int damage = 0;
 				String[] itemNames = split[1].split("\\+");
+				String itemName = itemNames[0];
 				for(Object object : Item.itemRegistry)
 				{
 					Item item = (Item)object;
 					if(item != null && item.getUnlocalizedName() != null && (item.getUnlocalizedName().equals(itemNames[0]) || (item.getUnlocalizedName().split("\\.").length > 1 && item.getUnlocalizedName().split("\\.")[1].equals(itemNames[0]))))
 						matchingItem = item;
 				}
+				Item caseMatch = null;
+				boolean ambiguousCaseMatch = false;
 				for(InfoType type : InfoType.infoTypes)
 				{
-					if(type.shortName.equals(itemNames[0]) && type.item != null)
+					if (type.item == null)
+						continue;
+					if (itemName.equals(type.shortName))
 						matchingItem = type.item;
+					else if (itemName.equalsIgnoreCase(type.shortName))
+					{
+						ambiguousCaseMatch |= caseMatch != null && caseMatch != type.item;
+						caseMatch = type.item;
+					}
 				}
+				if (matchingItem == null && !ambiguousCaseMatch)
+					matchingItem = caseMatch;
 				if(matchingItem == null)
 				{
-					FlansMod.log("Tried to add " + split[1] + " to player class " + shortName + " but the item did not exist");
-					return;
+					if (reportedMissingItems.add(split[1]))
+						newMissingItems.add(split[1]);
+					continue;
 				}
 				if(split.length > 2)
 				{
@@ -205,6 +222,9 @@ public class PlayerClass extends InfoType
 			FlansMod.log("Interpreting player class file failed.");
 			e.printStackTrace();
 		}
+		if (!newMissingItems.isEmpty())
+			FlansMod.logger.warn("Player class {} (pack {}, file {}) skipped unresolved AddItem entries: {}",
+					shortName, packName, contentPack, String.join(", ", newMissingItems));
 	}
 	
 	public static PlayerClass getClass(String s)
