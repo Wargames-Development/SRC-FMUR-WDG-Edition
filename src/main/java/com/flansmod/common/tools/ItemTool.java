@@ -304,8 +304,10 @@ public class ItemTool extends ItemFood {
 	@Override
 	public ItemStack onEaten(ItemStack stack, World world, EntityPlayer player) {
 		if (!isNokia()) return super.onEaten(stack, world, player);
+		// The vanilla finish callback runs after the held stack completes its use.
+		// The item-in-use stack and count accessors are client-only in 1.7.10.
 		if (world.isRemote || !player.isEntityAlive() || player.ridingEntity != null
-				|| player.getHeldItem() != stack || player.getItemInUse() != stack || player.getItemInUseCount() > 0)
+				|| player.getHeldItem() != stack || !player.isUsingItem())
 			return stack;
 
 		PlayerData data = PlayerHandler.getPlayerData(player, Side.SERVER);
