@@ -20,6 +20,7 @@ import net.minecraft.network.INetHandler;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.Packet;
 import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.common.MinecraftForge;
 
 import java.util.*;
 
@@ -215,6 +216,8 @@ public class PacketHandler extends MessageToMessageCodec<FMLProxyPacket, PacketB
         registerClientPacket(PacketSendPlayerClasses.class);
         registerClientPacket(PacketZZOpStatus.class);
         registerServerPacket(PacketZZProgramAirburst.class);
+        registerBidirectionalPacket(PacketZZZDoorUse.class);
+        MinecraftForge.EVENT_BUS.register(new PacketZZZDoorUse());
     }
 
     /**

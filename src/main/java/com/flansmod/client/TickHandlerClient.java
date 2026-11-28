@@ -6,6 +6,7 @@ import com.flansmod.client.model.RenderFlag;
 import com.flansmod.client.model.RenderGun;
 import com.flansmod.client.model.GunAnimations;
 import com.flansmod.common.FlansMod;
+import com.flansmod.common.NtmDoorCompatibility;
 import com.flansmod.common.PlayerData;
 import com.flansmod.common.PlayerHandler;
 import com.flansmod.common.driveables.*;
@@ -22,6 +23,7 @@ import com.flansmod.common.guns.type.GunType;
 import com.flansmod.common.guns.type.ShootableType;
 import com.flansmod.common.network.PacketParticle;
 import com.flansmod.common.network.PacketTeamInfo;
+import com.flansmod.common.network.PacketZZZDoorUse;
 import com.flansmod.common.teams.ArmourType;
 import com.flansmod.common.teams.ItemTeamArmour;
 import com.flansmod.common.teams.PlayerEquipmentInventory;
@@ -36,6 +38,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
@@ -56,9 +59,11 @@ import net.minecraft.client.resources.IResourceManagerReloadListener;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MouseHelper;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.EnumSkyBlock;
@@ -71,6 +76,7 @@ import net.minecraftforge.client.IItemRenderer;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
@@ -397,9 +403,141 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
         }
     }
 
+    private static final int DOOR_REPLY_TICKS = 40;
+    private static int aimClick;
+    private static int aimTick;
+    private static boolean aimPressed;
+    private static boolean doorConsumedPress;
+    private static DoorClick doorClick;
+
+    private static final class DoorClick {
+        final World world;
+        final EntityPlayer player;
+        final int slot;
+        final Item gun;
+        final int gunDamage;
+        final int expiresAt;
+        final AimType aimMode;
+        boolean denied;
+
+        DoorClick(Minecraft mc) {
+            world = mc.theWorld;
+            player = mc.thePlayer;
+            slot = player.inventory.currentItem;
+            ItemStack held = player.getHeldItem();
+            gun = held.getItem();
+            gunDamage = held.getItemDamage();
+            expiresAt = aimTick + DOOR_REPLY_TICKS;
+            aimMode = FlansModClient.aimType;
+        }
+
+        boolean matches(Minecraft mc) {
+            if (mc.theWorld != world || mc.thePlayer != player || mc.currentScreen != null
+                    || !mc.inGameHasFocus || player.inventory.currentItem != slot
+                    || FlansModClient.aimType != aimMode || !sharesUseButton(mc)) return false;
+            // Vanilla/WGCore can resync the stack on denial, replacing it and its NBT.
+            ItemStack held = player.getHeldItem();
+            return held != null && held.getItem() == gun && held.getItemDamage() == gunDamage;
+        }
+    }
+
+    private static void updateAimInput(Minecraft mc) {
+        aimTick++;
+        aimPressed = false;
+        if (FlansModClient.aimButton == null) return;
+        int button = FlansModClient.aimButton.getButton();
+        boolean held = Mouse.isButtonDown(button);
+        if (!held) {
+            doorConsumedPress = false;
+            if (FlansModClient.aimType == AimType.HOLD) doorClick = null;
+        }
+        if (doorClick != null && (!doorClick.matches(mc)
+                || ((!doorClick.denied || FlansModClient.aimType == AimType.TOGGLE)
+                    && aimTick - doorClick.expiresAt >= 0))) {
+            doorClick = null;
+        }
+        if (held && sharesUseButton(mc) && (doorConsumedPress || doorTarget(mc) != null)) {
+            clearUseBinding(mc);
+        }
+    }
+
+    private static boolean sharesUseButton(Minecraft mc) {
+        return FlansModClient.aimButton != null
+                && FlansModClient.aimButton.getButton() - 100 == mc.gameSettings.keyBindUseItem.getKeyCode();
+    }
+
+    private static MovingObjectPosition doorTarget(Minecraft mc) {
+        MovingObjectPosition hit = mc.objectMouseOver;
+        if (mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null
+                || !ItemGun.canAim(mc.thePlayer.getHeldItem()) || hit == null
+                || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK || hit.hitVec == null
+                || hit.sideHit < 0 || hit.sideHit > 5) return null;
+        return NtmDoorCompatibility.isDoor(mc.theWorld.getBlock(hit.blockX, hit.blockY, hit.blockZ)) ? hit : null;
+    }
+
+    private static void clearUseBinding(Minecraft mc) {
+        KeyBinding use = mc.gameSettings.keyBindUseItem;
+        KeyBinding.setKeyBindState(use.getKeyCode(), false);
+        while (use.isPressed()) {
+            // Drain vanilla's queued presses as well as its held state.
+        }
+    }
+
+    public static boolean isAimRequested(Minecraft mc, boolean toggle) {
+        boolean denied = doorClick != null && doorClick.denied && doorClick.matches(mc);
+        if (toggle) {
+            if (denied) doorClick = null;
+            return aimPressed || denied;
+        }
+        return Mouse.isButtonDown(FlansModClient.aimButton.getButton()) && (!doorConsumedPress || denied);
+    }
+
+    public static void onDoorUseResult(int click, boolean denied) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!mc.func_152345_ab()) {
+            mc.func_152344_a(() -> onDoorUseResult(click, denied));
+            return;
+        }
+        if (click != aimClick || doorClick == null || aimTick - doorClick.expiresAt >= 0
+                || !doorClick.matches(mc)) return;
+        if (denied) doorClick.denied = true;
+        else doorClick = null;
+    }
+
+    private static void handleAimMouse(Minecraft mc, MouseEvent event) {
+        if (FlansModClient.aimButton == null || event.button != FlansModClient.aimButton.getButton()) return;
+        if (!event.buttonstate) {
+            doorConsumedPress = false;
+            if (FlansModClient.aimType != AimType.TOGGLE) doorClick = null;
+            return;
+        }
+        ++aimClick;
+        doorClick = null;
+        doorConsumedPress = false;
+        if (mc.currentScreen != null || !mc.inGameHasFocus) return;
+        aimPressed = true;
+        if (!sharesUseButton(mc)) return;
+        MovingObjectPosition hit = doorTarget(mc);
+        if (hit == null) return;
+
+        event.setCanceled(true);
+        clearUseBinding(mc);
+        doorConsumedPress = true;
+        if (FlansModClient.currentScope == null) {
+            aimPressed = false;
+            // Sync the held slot before sending the click. The server runs the door interaction.
+            mc.playerController.updateController();
+            if (doorTarget(mc) != hit) return;
+            doorClick = new DoorClick(mc);
+            FlansMod.getPacketHandler().sendToServer(new PacketZZZDoorUse(aimClick, mc.thePlayer, hit));
+        }
+    }
+
     @SubscribeEvent
     public void eventHandler(MouseEvent event) {
         Minecraft minecraft = Minecraft.getMinecraft();
+        handleAimMouse(minecraft, event);
+        if (event.isCanceled()) return;
         EntityPlayer player = minecraft.thePlayer;
         if (player != null && minecraft.theWorld != null && minecraft.currentScreen == null
                 && player.capabilities.isCreativeMode && event.buttonstate
@@ -1357,6 +1495,7 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
      * Handle client ticks and remaining projectile/vehicle block light overrides.
      */
     public void clientTickStart(Minecraft mc) {
+        updateAimInput(mc);
         registerOverlayReloadListener(mc);
         enforceGammaLimit(mc);
         if (ClientProxy.grenadeRenderer != null) ClientProxy.grenadeRenderer.tick(mc);

@@ -433,6 +433,13 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
         }
     }
 
+    public static boolean canAim(ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof ItemGun)) return false;
+        GunType gun = ((ItemGun) stack.getItem()).type;
+        return !gun.deployable && (gun.secondaryFunction == EnumSecondaryFunction.ADS_ZOOM
+                || gun.secondaryFunction == EnumSecondaryFunction.ZOOM);
+    }
+
     @SideOnly(Side.CLIENT)
     private void onUpdateClient(ItemStack itemstack, World world, Entity entity, int i, boolean flag) {
         if (entity instanceof EntityPlayer && ((EntityPlayer) entity).inventory.getCurrentItem() == itemstack) {
@@ -609,11 +616,11 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                     /**
                      * 右键点击试图开镜的代码,每次开镜执行一次
                      */
-                    if ((type.secondaryFunction == EnumSecondaryFunction.ADS_ZOOM || type.secondaryFunction == EnumSecondaryFunction.ZOOM)
-                            && Mouse.isButtonDown(FlansModClient.aimButton.getButton())
+                    if (player == mc.thePlayer && canAim(itemstack)
                             && FlansModClient.scopeTime <= 0
                             && FlansModClient.reloadTime(false) <= 0
                             && FMLClientHandler.instance().getClient().currentScreen == null
+                            && TickHandlerClient.isAimRequested(mc, true)
                     ) {
                         if (FlansModClient.currentScope == null) {
                             FlansModClient.currentScope = currentScope;
@@ -648,8 +655,8 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                     /**
                      * 开镜状态,每次开镜执行一次
                      */
-                    if ((type.secondaryFunction == EnumSecondaryFunction.ADS_ZOOM || type.secondaryFunction == EnumSecondaryFunction.ZOOM)
-                            && Mouse.isButtonDown(FlansModClient.aimButton.getButton())
+                    if (player == mc.thePlayer && canAim(itemstack)
+                            && TickHandlerClient.isAimRequested(mc, false)
                             && FlansModClient.scopeTime <= 0
                             && FlansModClient.reloadTime(false) <= 0
                             && FMLClientHandler.instance().getClient().currentScreen == null
