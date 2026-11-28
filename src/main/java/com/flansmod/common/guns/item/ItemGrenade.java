@@ -1,6 +1,7 @@
 package com.flansmod.common.guns.item;
 
 import com.flansmod.common.FlansMod;
+import com.flansmod.common.NtmDoorCompatibility;
 import com.flansmod.common.PlayerData;
 import com.flansmod.common.PlayerHandler;
 import com.flansmod.common.guns.EntityBullet;
@@ -147,6 +148,19 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 		return type.meleeDamage == 0;
 	}
 	
+	@Override
+	public boolean onItemUseFirst(ItemStack stack, EntityPlayer player, World world,
+								  int x, int y, int z, int side, float hitX, float hitY, float hitZ) {
+		if (!type.canThrow || !NtmDoorCompatibility.isDoor(world.getBlock(x, y, z))) {
+			return false;
+		}
+		if (world.isRemote) {
+			// Use the normal item-in-air packet before vanilla can send a door activation.
+			FlansMod.proxy.useGrenadeWithoutBlock(player, stack);
+		}
+		return true;
+	}
+
 	@Override
 	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player)
 	{

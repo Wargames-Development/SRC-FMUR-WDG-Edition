@@ -80,6 +80,14 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public void useGrenadeWithoutBlock(EntityPlayer player, ItemStack stack) {
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (player == minecraft.thePlayer) {
+            minecraft.playerController.sendUseItem(player, player.worldObj, stack);
+        }
+    }
+
+    @Override
     public void onRemoteDetonated(EntityPlayer player, ItemStack stack) {
         if (player == Minecraft.getMinecraft().thePlayer && detonatorRenderer != null)
             detonatorRenderer.startPress(player, stack);

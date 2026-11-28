@@ -3,6 +3,7 @@ package com.flansmod.common.guns;
 import com.flansmod.common.wgc.Integrations;
 import com.flansmod.client.FlansModClient;
 import com.flansmod.common.FlansMod;
+import com.flansmod.common.NtmDoorCompatibility;
 import com.flansmod.common.PlayerHandler;
 import com.flansmod.common.RotatedAxes;
 import com.flansmod.common.driveables.EntityDriveable;
@@ -1105,21 +1106,27 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
     private MovingObjectPosition traceBlockImpact(Vec3 start, Vec3 end) {
         MovingObjectPosition hit = worldObj.rayTraceBlocks(
                 Vec3.createVectorHelper(start.xCoord, start.yCoord, start.zCoord), end);
-        if (hit == null || !isOpenDoor(hit))
-            return hit;
+        if (hit == null)
+            return null;
+        MovingObjectPosition impact = physicalImpact(hit, start, end);
+        if (impact != null)
+            return impact;
 
-        for (MovingObjectPosition candidate : FlansModRaytracer.rayTraceAllBlocks(worldObj, start, end,
+        Vec3 traceStart = Vec3.createVectorHelper(start.xCoord, start.yCoord, start.zCoord);
+        for (MovingObjectPosition candidate : FlansModRaytracer.rayTraceAllBlocks(worldObj, traceStart, end,
                 false, false, false)) {
-            if (!isOpenDoor(candidate))
-                return candidate;
+            impact = physicalImpact(candidate, start, end);
+            if (impact != null)
+                return impact;
         }
         return null;
     }
 
-    private boolean isOpenDoor(MovingObjectPosition hit) {
+    private MovingObjectPosition physicalImpact(MovingObjectPosition hit, Vec3 start, Vec3 end) {
         Block block = worldObj.getBlock(hit.blockX, hit.blockY, hit.blockZ);
-        return block instanceof BlockDoor
-                && ((BlockDoor) block).func_150015_f(worldObj, hit.blockX, hit.blockY, hit.blockZ);
+        if (block instanceof BlockDoor && ((BlockDoor) block).func_150015_f(worldObj, hit.blockX, hit.blockY, hit.blockZ))
+            return null;
+        return NtmDoorCompatibility.projectileImpact(block, worldObj, hit, start, end);
     }
 
     public boolean impactedBlock() {

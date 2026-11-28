@@ -34,6 +34,8 @@ import java.util.List;
 public class CommonProxy {
     public void onGrenadeThrown(EntityPlayer player, ItemStack stack) { }
 
+    public void useGrenadeWithoutBlock(EntityPlayer player, ItemStack stack) { }
+
     public void onRemoteDetonated(EntityPlayer player, ItemStack stack) { }
 
     public void onNokiaRinging(EntityPlayer player, ItemStack stack) { }
