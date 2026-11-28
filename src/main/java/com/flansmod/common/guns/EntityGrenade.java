@@ -921,22 +921,24 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
 
     @Override
     public boolean attackEntityFrom(DamageSource source, float f) {
-        if (type.detonateWhenShot) {
+        if (!type.detonateWhenShot) return false;
 
-            Entity sourceOfDamage = source.getSourceOfDamage();
-
-            if (sourceOfDamage instanceof EntityBullet && ((EntityBullet) sourceOfDamage).type.isEOD) {
-                if (!worldObj.isRemote) {
-                    this.detonated = true;
-                    this.setDead();
-                    FlansMod.log("Grenade defused by EOD");
-                    return true;
-                }
+        Entity sourceOfDamage = source.getSourceOfDamage();
+        if (sourceOfDamage instanceof EntityBullet) {
+            EntityBullet bullet = (EntityBullet) sourceOfDamage;
+            if (bullet.type.isEOD && !worldObj.isRemote) {
+                this.detonated = true;
+                this.setDead();
+                FlansMod.log("Grenade defused by EOD");
+                return true;
             }
 
-            detonate();
+            // Older M112 definitions use DetonateWhenShot for blast chaining and EOD as well.
+            if ("c4cn".equals(type.shortName) && !source.isExplosion()) return false;
         }
-        return type.detonateWhenShot;
+
+        detonate();
+        return true;
     }
 
     private void callArtillery(ItemShootable itemShootable) {
