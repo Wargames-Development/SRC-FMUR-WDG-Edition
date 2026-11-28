@@ -1115,18 +1115,24 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
         Vec3 traceStart = Vec3.createVectorHelper(start.xCoord, start.yCoord, start.zCoord);
         for (MovingObjectPosition candidate : FlansModRaytracer.rayTraceAllBlocks(worldObj, traceStart, end,
                 false, false, false)) {
-            impact = physicalImpact(candidate, start, end);
-            if (impact != null)
-                return impact;
+            Block block = worldObj.getBlock(candidate.blockX, candidate.blockY, candidate.blockZ);
+            if (!isOpenVanillaDoor(block, candidate))
+                return candidate;
         }
         return null;
     }
 
     private MovingObjectPosition physicalImpact(MovingObjectPosition hit, Vec3 start, Vec3 end) {
         Block block = worldObj.getBlock(hit.blockX, hit.blockY, hit.blockZ);
-        if (block instanceof BlockDoor && ((BlockDoor) block).func_150015_f(worldObj, hit.blockX, hit.blockY, hit.blockZ))
+        if (isOpenVanillaDoor(block, hit))
             return null;
-        return NtmDoorCompatibility.projectileImpact(block, worldObj, hit, start, end);
+        if (NtmDoorCompatibility.hasSeparateProjectileBounds(block))
+            return NtmDoorCompatibility.projectileImpact(block, worldObj, hit.blockX, hit.blockY, hit.blockZ, start, end);
+        return hit;
+    }
+
+    private boolean isOpenVanillaDoor(Block block, MovingObjectPosition hit) {
+        return block instanceof BlockDoor && ((BlockDoor) block).func_150015_f(worldObj, hit.blockX, hit.blockY, hit.blockZ);
     }
 
     public boolean impactedBlock() {

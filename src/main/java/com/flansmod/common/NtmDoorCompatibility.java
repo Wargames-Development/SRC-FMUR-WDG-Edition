@@ -35,13 +35,12 @@ public final class NtmDoorCompatibility {
         return DOOR_KIND.get(block.getClass()) != DoorKind.NONE;
     }
 
-    public static MovingObjectPosition projectileImpact(Block block, World world, MovingObjectPosition selection,
-                                                         Vec3 start, Vec3 end) {
-        if (DOOR_KIND.get(block.getClass()) != DoorKind.MULTIBLOCK) {
-            return selection;
-        }
+    public static boolean hasSeparateProjectileBounds(Block block) {
+        return DOOR_KIND.get(block.getClass()) == DoorKind.MULTIBLOCK;
+    }
 
-        int x = selection.blockX, y = selection.blockY, z = selection.blockZ;
+    public static MovingObjectPosition projectileImpact(Block block, World world, int x, int y, int z,
+                                                         Vec3 start, Vec3 end) {
         AxisAlignedBB box = block.getCollisionBoundingBoxFromPool(world, x, y, z);
         if (box == null || box.minY == y && box.maxY == y) {
             return null;

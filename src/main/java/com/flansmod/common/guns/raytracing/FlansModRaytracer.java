@@ -1,5 +1,6 @@
 package com.flansmod.common.guns.raytracing;
 
+import com.flansmod.common.NtmDoorCompatibility;
 import net.minecraft.block.Block;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
@@ -24,10 +25,14 @@ public class FlansModRaytracer {
                 int i1 = MathHelper.floor_double(p_147447_1_.yCoord);
                 int j1 = MathHelper.floor_double(p_147447_1_.zCoord);
                 Block block = world.getBlock(l, i1, j1);
-                int k1 = world.getBlockMetadata(l, i1, j1);
 
                 ArrayList<MovingObjectPosition> rayTraceHits = new ArrayList<>();
-                k1 = 200;
+                if (NtmDoorCompatibility.hasSeparateProjectileBounds(block)) {
+                    MovingObjectPosition startHit = NtmDoorCompatibility.projectileImpact(
+                            block, world, l, i1, j1, p_147447_1_, p_147447_2_);
+                    if (startHit != null) rayTraceHits.add(startHit);
+                }
+                int k1 = 200;
 
                 outerLoop:
                 while (k1-- >= 0) {
@@ -153,7 +158,11 @@ public class FlansModRaytracer {
                     Block block1 = world.getBlock(l, i1, j1);
                     int l1 = world.getBlockMetadata(l, i1, j1);
 
-                    if (!p_147447_4_ || block1.getCollisionBoundingBoxFromPool(world, l, i1, j1) != null) {
+                    if (NtmDoorCompatibility.hasSeparateProjectileBounds(block1)) {
+                        MovingObjectPosition hit = NtmDoorCompatibility.projectileImpact(
+                                block1, world, l, i1, j1, p_147447_1_, p_147447_2_);
+                        if (hit != null) rayTraceHits.add(hit);
+                    } else if (!p_147447_4_ || block1.getCollisionBoundingBoxFromPool(world, l, i1, j1) != null) {
                         if (block1.canCollideCheck(l1, p_147447_3_)) {
                             MovingObjectPosition movingobjectposition1 = block1.collisionRayTrace(world, l, i1, j1, p_147447_1_, p_147447_2_);
 
