@@ -21,6 +21,7 @@ import com.flansmod.common.types.InfoType;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.ObfuscationReflectionHelper;
+import cpw.mods.fml.relauncher.ReflectionHelper;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -35,6 +36,7 @@ import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.client.renderer.entity.RendererLivingEntity;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
@@ -52,6 +54,8 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
+import java.lang.reflect.Field;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -171,6 +175,8 @@ public class FlansModClient extends FlansMod {
      * Whether the player is in a plane or not
      */
     public static boolean inPlane = false;
+    private static Field vehicleCameraRoll;
+    private static Field vehicleCameraDistance;
     /**
      * 玩家是否在冲刺状态
      */
@@ -650,69 +656,76 @@ public class FlansModClient extends FlansMod {
             }
         }
 
-        if (minecraft.thePlayer.ridingEntity instanceof IControllable) {
-            inPlane = true;
-            try {
-                ObfuscationReflectionHelper.setPrivateValue(EntityRenderer.class, minecraft.entityRenderer, ((IControllable) minecraft.thePlayer.ridingEntity).getPlayerRoll(), "camRoll", "R", "field_78495_O");
-            } catch (Exception e) {
-                log("I forgot to update obfuscated reflection D:");
-                throw new RuntimeException(e);
-            }
-            if (minecraft.thePlayer.ridingEntity instanceof IControllable) {
-                try {
-                    ObfuscationReflectionHelper.setPrivateValue(EntityRenderer.class, minecraft.entityRenderer, ((IControllable) minecraft.thePlayer.ridingEntity).getCameraDistance(), "thirdPersonDistance", "E", "field_78490_B");
-                } catch (Exception e) {
-                    log("I forgot to update obfuscated reflection D:");
-                    throw new RuntimeException(e);
-                }
-            }
-        } else if (inPlane) {
-            try {
-                ObfuscationReflectionHelper.setPrivateValue(EntityRenderer.class, minecraft.entityRenderer, 0F, "camRoll", "R", "field_78495_O");
-            } catch (Exception e) {
-                log("I forgot to update obfuscated reflection D:");
-                throw new RuntimeException(e);
-            }
-            try {
-                ObfuscationReflectionHelper.setPrivateValue(EntityRenderer.class, minecraft.entityRenderer, 4.0F, "thirdPersonDistance", "E", "field_78490_B");
-            } catch (Exception e) {
-                log("I forgot to update obfuscated reflection D:");
-                throw new RuntimeException(e);
-            }
-            inPlane = false;
-        }
+        updateVehicleCamera();
         if (controlModeSwitchTimer > 0)
             controlModeSwitchTimer--;
     }
 
-    private static void updateGunAnimations() {
-        // Only the local reload acknowledgement needs equipped-item matching.
-        // All animations still advance on every tick.
-        for (Map.Entry<EntityLivingBase, GunAnimations> entry : gunAnimationsRight.entrySet()) {
-            GunAnimations animation = entry.getValue();
-            if (animation.localPlayerReload && entry.getKey() instanceof EntityPlayer) {
-                EntityPlayer player = (EntityPlayer) entry.getKey();
-                animation.update(player.inventory.currentItem, player.getCurrentEquippedItem());
-            } else {
-                animation.update();
-            }
+    private static void updateVehicleCamera() {
+        Entity riding = minecraft.thePlayer.ridingEntity;
+        if (!(riding instanceof IControllable) && !inPlane) return;
+
+        IControllable vehicle = riding instanceof IControllable ? (IControllable) riding : null;
+        try {
+            resolveVehicleCameraFields();
+            vehicleCameraRoll.setFloat(minecraft.entityRenderer, vehicle != null ? vehicle.getPlayerRoll() : 0F);
+            vehicleCameraDistance.setFloat(minecraft.entityRenderer, vehicle != null ? vehicle.getCameraDistance() : 4.0F);
+            inPlane = vehicle != null;
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to set the vehicle camera fields", e);
         }
-        for (Map.Entry<EntityLivingBase, GunAnimations> entry : gunAnimationsLeft.entrySet()) {
+    }
+
+    private static void resolveVehicleCameraFields() {
+        if (vehicleCameraRoll == null) {
+            vehicleCameraRoll = ReflectionHelper.findField(EntityRenderer.class,
+                    ObfuscationReflectionHelper.remapFieldNames(EntityRenderer.class.getName(),
+                            "camRoll", "R", "field_78495_O"));
+        }
+        if (vehicleCameraDistance == null) {
+            vehicleCameraDistance = ReflectionHelper.findField(EntityRenderer.class,
+                    ObfuscationReflectionHelper.remapFieldNames(EntityRenderer.class.getName(),
+                            "thirdPersonDistance", "E", "field_78490_B"));
+        }
+    }
+
+    private static void updateGunAnimations() {
+        updateGunAnimations(gunAnimationsRight, false);
+        updateGunAnimations(gunAnimationsLeft, true);
+    }
+
+    private static void updateGunAnimations(Map<EntityLivingBase, GunAnimations> animations, boolean offHand) {
+        Iterator<Map.Entry<EntityLivingBase, GunAnimations>> iterator = animations.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<EntityLivingBase, GunAnimations> entry = iterator.next();
+            EntityLivingBase entity = entry.getKey();
+            // Keep live detached LOD actors in the current world. Their owners close them separately.
+            if (entity != null && entity.worldObj != null && entity.worldObj.isRemote
+                    && (entity.isDead || entity.worldObj != minecraft.theWorld)) {
+                entry.getValue().cancelReload();
+                iterator.remove();
+                continue;
+            }
             GunAnimations animation = entry.getValue();
+            if (!animation.localPlayerReload || !(entity instanceof EntityPlayer)) {
+                animation.update();
+                continue;
+            }
+            EntityPlayer player = (EntityPlayer) entity;
+            ItemStack heldGun = player.getCurrentEquippedItem();
+            if (!offHand) {
+                animation.update(player.inventory.currentItem, heldGun);
+                continue;
+            }
             int offHandSlot = -1;
             ItemStack offHandGun = null;
-            if (animation.localPlayerReload && entry.getKey() instanceof EntityPlayer) {
-                EntityPlayer player = (EntityPlayer) entry.getKey();
-                PlayerData data = PlayerHandler.getPlayerData(player);
-                ItemStack heldGun = player.getCurrentEquippedItem();
-                if (player != minecraft.thePlayer && data != null && data.offHandGunStack != null) {
-                    offHandGun = data.offHandGunStack;
-                } else if (data != null && data.offHandGunSlot > 0
-                        && heldGun != null && heldGun.getItem() instanceof ItemGun
-                        && ((ItemGun) heldGun.getItem()).type.getOneHanded()) {
-                    offHandSlot = data.offHandGunSlot - 1;
-                    offHandGun = player.inventory.getStackInSlot(offHandSlot);
-                }
+            PlayerData data = PlayerHandler.getPlayerData(player);
+            if (player != minecraft.thePlayer && data != null && data.offHandGunStack != null) {
+                offHandGun = data.offHandGunStack;
+            } else if (data != null && data.offHandGunSlot > 0 && heldGun != null
+                    && heldGun.getItem() instanceof ItemGun && ((ItemGun) heldGun.getItem()).type.getOneHanded()) {
+                offHandSlot = data.offHandGunSlot - 1;
+                offHandGun = player.inventory.getStackInSlot(offHandSlot);
             }
             animation.update(offHandSlot, offHandGun);
         }
@@ -1005,7 +1018,29 @@ public class FlansModClient extends FlansMod {
 
     public void load() {
         log("Loading Flan's mod client side.");
+        try {
+            resolveVehicleCameraFields();
+        } catch (ReflectionHelper.UnableToFindFieldException ignored) {
+            // Keep startup independent of an optional vehicle camera on alternate clients.
+        }
         MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    @SubscribeEvent
+    public void onClientWorldUnload(net.minecraftforge.event.world.WorldEvent.Unload event) {
+        if (!event.world.isRemote) return;
+        clearWorldGunAnimations(gunAnimationsRight, event.world);
+        clearWorldGunAnimations(gunAnimationsLeft, event.world);
+    }
+
+    private static void clearWorldGunAnimations(Map<EntityLivingBase, GunAnimations> animations,
+                                                net.minecraft.world.World world) {
+        animations.entrySet().removeIf(entry -> {
+            EntityLivingBase entity = entry.getKey();
+            if (entity == null || entity.worldObj != world) return false;
+            entry.getValue().cancelReload();
+            return true;
+        });
     }
 
     @SubscribeEvent
