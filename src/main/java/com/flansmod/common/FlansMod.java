@@ -126,6 +126,7 @@ public class FlansMod {
     public static boolean printDebugLog = true;
     public static boolean printStackTrace = false;
     public static boolean enableWGCoreIntegration = true;
+    public static boolean showJoinMessage = true;
     public static int noticeSpawnKillTime = 10;
     public static boolean gunCarryLimitEnable = false;
     public static int gunCarryLimit = 3;
@@ -924,6 +925,8 @@ public class FlansMod {
     */
     public static void syncConfig() {
         removeObsoleteFiringSmokeConfigs();
+        showJoinMessage = configFile.getBoolean("Show FMUR Join Message", Configuration.CATEGORY_GENERAL, true,
+                "Show the FMUR credits message when a player joins. Controlled by the server or the local game in singleplayer.");
         //Teams/Advanced Settings
         printDebugLog = configFile.getBoolean("Print Debug Log", "Teams/advanced settings", printDebugLog, "");
         printStackTrace = configFile.getBoolean("Print Stack Trace", "Teams/advanced settings", printStackTrace, "");
@@ -986,6 +989,8 @@ public class FlansMod {
 
     public static void syncConfig(Side side) {
         removeObsoleteFiringSmokeConfigs();
+        showJoinMessage = configFile.getBoolean("Show FMUR Join Message", Configuration.CATEGORY_GENERAL, true,
+                "Show the FMUR credits message when a player joins. Controlled by the server or the local game in singleplayer.");
         //Teams/Advanced Settings
         printDebugLog = configFile.getBoolean("Print Debug Log", "Teams/advanced settings", printDebugLog, "");
         printStackTrace = configFile.getBoolean("Print Stack Trace", "Teams/advanced settings", printStackTrace, "");
