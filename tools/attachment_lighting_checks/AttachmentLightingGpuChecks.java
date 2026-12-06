@@ -28,6 +28,7 @@ public final class AttachmentLightingGpuChecks {
             context.makeCurrent();
             net.minecraft.client.renderer.OpenGlHelper.defaultTexUnit = GL13.GL_TEXTURE0;
             net.minecraft.client.renderer.OpenGlHelper.lightmapTexUnit = GL13.GL_TEXTURE1;
+            checkThrowHudLighting();
             checkRedDotAperture();
             java.lang.reflect.Field projection = AttachmentLightRenderer.class.getDeclaredField("WORLD_LIGHT");
             projection.setAccessible(true);
@@ -860,6 +861,83 @@ public final class AttachmentLightingGpuChecks {
         check(started.getLong(renderer) == 0L, "Leaving a world must clear the throw animation");
         mc.thePlayer = (net.minecraft.client.entity.EntityClientPlayerMP) player;
         checkDemolitionHands(mc, allocator, renderer, grenade, stack);
+    }
+
+    private static void checkThrowHudLighting() throws Exception {
+        java.lang.reflect.Field unsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        unsafe.setAccessible(true);
+        sun.misc.Unsafe allocator = (sun.misc.Unsafe) unsafe.get(null);
+        net.minecraft.client.Minecraft mc = (net.minecraft.client.Minecraft)
+                allocator.allocateInstance(net.minecraft.client.Minecraft.class);
+        mc.renderEngine = (ModelTextures) allocator.allocateInstance(ModelTextures.class);
+        mc.gameSettings = (net.minecraft.client.settings.GameSettings)
+                allocator.allocateInstance(net.minecraft.client.settings.GameSettings.class);
+        mc.displayWidth = mc.displayHeight = SIZE;
+        mc.thePlayer = (net.minecraft.client.entity.EntityClientPlayerMP)
+                allocator.allocateInstance(net.minecraft.client.entity.EntityClientPlayerMP.class);
+        mc.thePlayer.inventory = new net.minecraft.entity.player.InventoryPlayer(mc.thePlayer);
+        net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(mc.thePlayer);
+        watcher.addObject(0, (byte) 0);
+        watcher.addObject(6, 20F);
+        java.lang.reflect.Field playerData = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
+        playerData.setAccessible(true);
+        playerData.set(mc.thePlayer, watcher);
+        net.minecraft.client.renderer.EntityRenderer worldRenderer = (net.minecraft.client.renderer.EntityRenderer)
+                allocator.allocateInstance(net.minecraft.client.renderer.EntityRenderer.class);
+        java.lang.reflect.Field rendererClient = worldRenderer.getClass().getDeclaredField("mc");
+        rendererClient.setAccessible(true);
+        rendererClient.set(worldRenderer, mc);
+        mc.entityRenderer = worldRenderer;
+        mc.theWorld = (ThrowWorld) allocator.allocateInstance(ThrowWorld.class);
+        mc.thePlayer.worldObj = mc.theWorld;
+        com.flansmod.common.guns.item.ItemGrenade grenade = (com.flansmod.common.guns.item.ItemGrenade)
+                allocator.allocateInstance(com.flansmod.common.guns.item.ItemGrenade.class);
+        grenade.type = (com.flansmod.common.guns.type.GrenadeType)
+                allocator.allocateInstance(com.flansmod.common.guns.type.GrenadeType.class);
+        grenade.type.shortName = "c4cn";
+        java.lang.reflect.Field delegate = net.minecraft.item.Item.class.getDeclaredField("delegate");
+        delegate.setAccessible(true);
+        delegate.set(grenade, new cpw.mods.fml.common.registry.RegistryDelegate.Delegate<net.minecraft.item.Item>(
+                grenade, net.minecraft.item.Item.class));
+        net.minecraft.item.ItemStack stack = new net.minecraft.item.ItemStack(grenade);
+        com.flansmod.client.model.RenderGrenade renderer = new com.flansmod.client.model.RenderGrenade();
+        java.lang.reflect.Field singleton = net.minecraft.client.Minecraft.class.getDeclaredField("theMinecraft");
+        singleton.setAccessible(true);
+        Object previous = singleton.get(null);
+        singleton.set(null, mc);
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+        GL11.glMatrixMode(GL11.GL_TEXTURE);
+        GL11.glPushMatrix();
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        try {
+            // A world-last renderer can leave lighting enabled as the hand event starts.
+            worldRenderer.enableLightmap(0D);
+            net.minecraft.client.renderer.RenderHelper.enableStandardItemLighting();
+            renderer.startThrow(mc.thePlayer, stack);
+            check(renderer.renderThrowHands(mc), "The lit throw must replace the vanilla hand pass");
+            boolean itemLighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+            int activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            boolean lightmap = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            check(!itemLighting && !lightmap && activeTexture == GL13.GL_TEXTURE0,
+                    "The throw left lighting enabled for the HUD (item=" + itemLighting
+                            + ", lightmap=" + lightmap + ", activeTexture=" + activeTexture + ")");
+        } finally {
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glMatrixMode(GL11.GL_TEXTURE);
+            GL11.glPopMatrix();
+            GL11.glPopAttrib();
+            singleton.set(null, previous);
+        }
+        System.out.println("PASS: throw hands finish with unlit HUD state");
+    }
+
+    private static final class ThrowWorld extends net.minecraft.client.multiplayer.WorldClient {
+        private ThrowWorld() { super(null, null, 0, null, null); }
+        @Override public boolean blockExists(int x, int y, int z) { return false; }
     }
 
     private static void checkDemolitionHands(net.minecraft.client.Minecraft mc, sun.misc.Unsafe allocator,

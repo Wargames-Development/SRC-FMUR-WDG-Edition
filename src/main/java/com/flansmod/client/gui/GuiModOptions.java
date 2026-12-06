@@ -20,6 +20,7 @@ public class GuiModOptions extends GuiScreen implements GuiSlider.ISlider {
 
     private static final int DONE_BUTTON_ID = 200;
     private static final int SCOPE_SENSITIVITY_ID = 18;
+    private static final int SCOPE_ZOOM_SCROLL_SPEED_ID = 20;
     private static final int ROW_HEIGHT = 26;
 
     private OptionsList optionsList;
@@ -139,6 +140,9 @@ public class GuiModOptions extends GuiScreen implements GuiSlider.ISlider {
             case SCOPE_SENSITIVITY_ID:
                 FlansMod.scopeSensitivityMultiplier = slider.getValueInt() / 100F;
                 break;
+            case SCOPE_ZOOM_SCROLL_SPEED_ID:
+                FlansMod.scopeZoomScrollSpeed = slider.getValueInt();
+                break;
             default:
                 break;
         }
@@ -194,6 +198,8 @@ public class GuiModOptions extends GuiScreen implements GuiSlider.ISlider {
     public void onGuiClosed() {
         FlansMod.configFile.get(Configuration.CATEGORY_GENERAL,
                 "Scope Sensitivity Multiplier", 1.33D).set(FlansMod.scopeSensitivityMultiplier);
+        FlansMod.configFile.get(Configuration.CATEGORY_GENERAL, FlansMod.SCOPE_ZOOM_SCROLL_SPEED_KEY,
+                FlansMod.DEFAULT_SCOPE_ZOOM_SCROLL_SPEED).set(FlansMod.scopeZoomScrollSpeed);
         FlansMod.configFile.get(Configuration.CATEGORY_GENERAL, "PiP Rendering Mode", 0).set(FlansMod.pipRenderingMode);
         FlansMod.configFile.save();
     }
@@ -219,6 +225,9 @@ public class GuiModOptions extends GuiScreen implements GuiSlider.ISlider {
             addButton(new GuiButton(19, 0, 0, buttonWidth, 20, ""));
             addSlider(SCOPE_SENSITIVITY_ID, "Scope Sensitivity: ", 10, 400,
                     FlansMod.scopeSensitivityMultiplier * 100, false, "%");
+            addSlider(SCOPE_ZOOM_SCROLL_SPEED_ID, "Scope Zoom Scroll Speed: ",
+                    FlansMod.MIN_SCOPE_ZOOM_SCROLL_SPEED, FlansMod.MAX_SCOPE_ZOOM_SCROLL_SPEED,
+                    FlansMod.scopeZoomScrollSpeed, false, "%");
             addButton(new GuiButton(3, 0, 0, buttonWidth, 20, ""));
             addButton(new GuiButton(4, 0, 0, buttonWidth, 20, ""));
             addButton(new GuiButton(5, 0, 0, buttonWidth, 20, ""));

@@ -11,8 +11,10 @@ import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.Explosion;
 import net.minecraft.world.World;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class Integrations {
@@ -29,6 +31,22 @@ public final class Integrations {
 
     public static void prepareExplosionWGC(Explosion explosion,double strength,boolean terrainEnabled) {
         if (isWGCoreIntegrationEnabled()) WGCoreCompat.prepareExplosion(explosion,strength,terrainEnabled);
+    }
+
+    public static boolean supportsTerrainImpactWGC() {
+        return !isWGCoreIntegrationEnabled() || WGCoreCompat.supportsTerrainImpact();
+    }
+
+    public static double terrainResistanceWGC(World world, int x, int y, int z, double nativeResistance) {
+        return isWGCoreIntegrationEnabled()
+                ? WGCoreCompat.terrainResistance(world, x, y, z, nativeResistance) : nativeResistance;
+    }
+
+    public static ExplosionResult evaluateTerrainImpactWGC(World world, Entity actingEntity, Explosion explosion,
+            String explosionTypeId, Map<ChunkPosition, Double> impact) {
+        return WGCoreCompat.evaluateExplosion(world, resolveActingPlayerId(actingEntity), explosion,
+                explosion.explosionX, explosion.explosionY, explosion.explosionZ,
+                explosionTypeId, new ArrayList<>(impact.keySet()), impact);
     }
 
     public static boolean canHarmPlayerWGC(Entity actingEntity, Entity targetEntity, World world) {
@@ -91,7 +109,8 @@ public final class Integrations {
                 originY,
                 originZ,
                 explosionTypeId,
-                affectedBlocks
+                affectedBlocks,
+                null
         );
     }
 

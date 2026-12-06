@@ -10,6 +10,7 @@ import com.flansmod.common.blocks.BlockType;
 import com.flansmod.common.blocks.IBreakableBlock;
 import com.flansmod.common.driveables.*;
 import com.flansmod.common.driveables.mechas.*;
+import com.flansmod.common.eventhandlers.BulletChunkEventListener;
 import com.flansmod.common.eventhandlers.PlayerDeathEventListener;
 import com.flansmod.common.eventhandlers.PlayerLoginEventListener;
 import com.flansmod.common.eventhandlers.ServerTickEvent;
@@ -135,6 +136,11 @@ public class FlansMod {
     public static boolean armsEnable = true;
     public static boolean casingEnable = true;
     public static float scopeSensitivityMultiplier = 1.33F;
+    public static final String SCOPE_ZOOM_SCROLL_SPEED_KEY = "Scope Zoom Scroll Speed";
+    public static final int DEFAULT_SCOPE_ZOOM_SCROLL_SPEED = 100;
+    public static final int MIN_SCOPE_ZOOM_SCROLL_SPEED = 25;
+    public static final int MAX_SCOPE_ZOOM_SCROLL_SPEED = 400;
+    public static int scopeZoomScrollSpeed = DEFAULT_SCOPE_ZOOM_SCROLL_SPEED;
     public static int pipRenderingMode = 0;
     public static boolean crosshairEnable = false;
     public static boolean realisticRecoil = false;
@@ -553,6 +559,7 @@ public class FlansMod {
         new PlayerDeathEventListener();
         new PlayerLoginEventListener();
         new VanillaExplosionEventListener();
+        new BulletChunkEventListener();
         //new PlayerAttackVehicleEventListener();
         new ServerTickEvent();
         log("Loading complete.");
@@ -923,6 +930,12 @@ public class FlansMod {
     ConfigString = configFile.getString("Config String", Configuration.CATEGORY_GENERAL, ConfigString, "A String!");
     ConfigBoolean = configFile.getBoolean("Config Boolean", Configuration.CATEGORY_GENERAL, ConfigBoolean, "A Boolean!");
     */
+    private static void loadScopeZoomScrollSpeed() {
+        scopeZoomScrollSpeed = configFile.getInt(SCOPE_ZOOM_SCROLL_SPEED_KEY, Configuration.CATEGORY_GENERAL,
+                DEFAULT_SCOPE_ZOOM_SCROLL_SPEED, MIN_SCOPE_ZOOM_SCROLL_SPEED, MAX_SCOPE_ZOOM_SCROLL_SPEED,
+                "Wheel speed for changing scope magnification. At 100 percent, four wheel steps cover the optic's range.");
+    }
+
     public static void syncConfig() {
         removeObsoleteFiringSmokeConfigs();
         showJoinMessage = configFile.getBoolean("Show FMUR Join Message", Configuration.CATEGORY_GENERAL, true,
@@ -972,6 +985,7 @@ public class FlansMod {
         armsEnable = configFile.getBoolean("Enable Arms", Configuration.CATEGORY_GENERAL, armsEnable, "Enable arms rendering");
         casingEnable = configFile.getBoolean("Enable casings", Configuration.CATEGORY_GENERAL, casingEnable, "Enable bullet casing ejections");
         scopeSensitivityMultiplier = configFile.getFloat("Scope Sensitivity Multiplier", Configuration.CATEGORY_GENERAL, scopeSensitivityMultiplier, 0.1F, 4.0F, "Multiplier for mouse sensitivity while looking through magnified scopes. 1.0 preserves the previous sensitivity; 1.33 is 33% faster.");
+        loadScopeZoomScrollSpeed();
         pipRenderingMode = configFile.getInt("PiP Rendering Mode", Configuration.CATEGORY_GENERAL, 0, 0, 2, "0: Automatic, 1: Performance (lightweight), 2: Quality (supported shader camera, with lightweight fallback).");
         hdHitCrosshair = configFile.getBoolean("Enable HD hit marker", Configuration.CATEGORY_GENERAL, hdHitCrosshair, "");
         addAllPaintjobsToCreative = configFile.getBoolean("Add All Paintjobs To Creative", Configuration.CATEGORY_GENERAL, addAllPaintjobsToCreative, "Whether to list all available paintjobs in the Creative menu");
@@ -1034,6 +1048,7 @@ public class FlansMod {
         armsEnable = configFile.getBoolean("Enable Arms", Configuration.CATEGORY_GENERAL, armsEnable, "Enable arms rendering");
         casingEnable = configFile.getBoolean("Enable casings", Configuration.CATEGORY_GENERAL, casingEnable, "Enable bullet casing ejections");
         scopeSensitivityMultiplier = configFile.getFloat("Scope Sensitivity Multiplier", Configuration.CATEGORY_GENERAL, scopeSensitivityMultiplier, 0.1F, 4.0F, "Multiplier for mouse sensitivity while looking through magnified scopes. 1.0 preserves the previous sensitivity; 1.33 is 33% faster.");
+        loadScopeZoomScrollSpeed();
         pipRenderingMode = configFile.getInt("PiP Rendering Mode", Configuration.CATEGORY_GENERAL, 0, 0, 2, "0: Automatic, 1: Performance (lightweight), 2: Quality (supported shader camera, with lightweight fallback).");
         hdHitCrosshair = configFile.getBoolean("Enable HD hit marker", Configuration.CATEGORY_GENERAL, hdHitCrosshair, "");
         addAllPaintjobsToCreative = configFile.getBoolean("Add All Paintjobs To Creative", Configuration.CATEGORY_GENERAL, addAllPaintjobsToCreative, "Whether to list all available paintjobs in the Creative menu");

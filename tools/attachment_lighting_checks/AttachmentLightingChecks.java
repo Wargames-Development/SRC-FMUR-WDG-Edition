@@ -1,6 +1,7 @@
 package com.flansmod.client;
 
 import com.flansmod.common.guns.type.AttachmentType;
+import com.flansmod.common.FlansMod;
 import java.lang.reflect.Field;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -76,33 +77,42 @@ public final class AttachmentLightingChecks {
     }
 
     private static void checkScopeZoom(Unsafe allocator) throws InstantiationException {
-        AttachmentType rifle = (AttachmentType) allocator.allocateInstance(AttachmentType.class);
-        rifle.magnification = 8F;
-        rifle.magnification2 = 14F;
-        check(ScopeZoom.scroll(rifle, 360), "Variable optic should accept the wheel");
-        ScopeZoom.tick(rifle);
-        check(ScopeZoom.factor(rifle, 0F) == 8F && ScopeZoom.factor(rifle, 0.5F) == 8.375F,
+        AttachmentType lpvo = (AttachmentType) allocator.allocateInstance(AttachmentType.class);
+        lpvo.magnification = 1F;
+        lpvo.magnification2 = 6F;
+        int defaultSpeed = FlansMod.DEFAULT_SCOPE_ZOOM_SCROLL_SPEED;
+        check(ScopeZoom.scroll(lpvo, 1, true, defaultSpeed), "An lwjgl3ify wheel click should adjust the LPVO");
+        ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 0F) == 1F && ScopeZoom.factor(lpvo, 0.5F) == 1.3125F,
                 "Variable optic should interpolate between ticks");
-        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(rifle);
-        check(ScopeZoom.factor(rifle, 1F) == 9.5F, "Variable optic should settle at an intermediate setting");
-        ScopeZoom.scroll(rifle, 24000);
-        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(rifle);
-        check(ScopeZoom.factor(rifle, 1F) == 14F, "Magnification should stop at the upper endpoint");
-        ScopeZoom.scroll(rifle, -24000);
-        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(rifle);
-        check(ScopeZoom.factor(rifle, 1F) == 8F, "Magnification should stop at the lower endpoint");
+        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 1F) == 2.25F, "One click should cover a quarter of the LPVO range");
+        for (int step = 0; step < 3; step++) ScopeZoom.scroll(lpvo, 1, true, defaultSpeed);
+        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 1F) == 6F, "Four clicks should reach the upper endpoint");
+
+        ScopeZoom.scroll(lpvo, -600, false, defaultSpeed);
+        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 1F) == 1F, "A legacy multi-click delta should clamp at the lower endpoint");
+        ScopeZoom.scroll(lpvo, 120, false, defaultSpeed);
+        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 1F) == 2.25F, "A legacy wheel click should match an lwjgl3ify click");
+
+        ScopeZoom.scroll(lpvo, 2, true, defaultSpeed / 2);
+        for (int tick = 0; tick < 16; tick++) ScopeZoom.tick(lpvo);
+        check(ScopeZoom.factor(lpvo, 1F) == 3.5F, "At half speed, two clicks should cover a quarter of the range");
 
         AttachmentType elcan = (AttachmentType) allocator.allocateInstance(AttachmentType.class);
         elcan.shortName = "m145";
         elcan.magnification = 1F;
         elcan.magnification2 = 4F;
-        check(!ScopeZoom.scroll(elcan, 120), "ELCAN should leave the wheel available");
+        check(!ScopeZoom.scroll(elcan, 1, true, defaultSpeed), "ELCAN should leave the wheel available");
         ScopeZoom.toggleElcan(elcan);
         check(ScopeZoom.factor(elcan, 0F) == 4F && ScopeZoom.factor(elcan, 1F) == 4F, "ELCAN should switch directly to 4x");
         ScopeZoom.toggleElcan(elcan);
         check(ScopeZoom.factor(elcan, 0F) == 1F && ScopeZoom.factor(elcan, 1F) == 1F, "ELCAN should switch directly to 1x");
         ScopeZoom.reset();
-        System.out.println("PASS: smooth intermediate zoom, endpoint limits and direct ELCAN switching");
+        System.out.println("PASS: LPVO wheel formats, configurable zoom speed, endpoint limits and direct ELCAN switching");
     }
 
     private static void checkGrenadeRelease(Unsafe allocator) throws Exception {

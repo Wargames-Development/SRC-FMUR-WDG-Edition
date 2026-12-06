@@ -72,6 +72,11 @@ gradle.projectsEvaluated {
         main = 'com.flansmod.common.playerlod.PlayerLodHitmarkerChecks'
         if (p.hasProperty('hitmarkerRuntime')) args p.property('hitmarkerRuntime')
     }
+    p.tasks.create('stalledRoundChecks', JavaExec) {
+        dependsOn compileChecks
+        classpath = p.files(compileChecks.destinationDir) + p.sourceSets.main.runtimeClasspath
+        main = 'com.flansmod.common.playerlod.StalledRoundChecks'
+    }
     p.tasks.create('thermalGpuChecks', JavaExec) {
         dependsOn compileChecks
         classpath = p.files(compileChecks.destinationDir) + p.sourceSets.main.runtimeClasspath

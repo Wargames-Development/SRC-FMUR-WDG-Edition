@@ -26,6 +26,7 @@ import java.util.*;
 
 public class FlansModExplosion extends Explosion
 {
+	static final float M112_RADIUS_SCALE = 8F / 3F;
 	private final static int boomRadius = 16;
     private static final Random explosionRNG = new Random();
     private HashMap<EntityPlayer, Vec3> playerLocations = new HashMap<EntityPlayer, Vec3>();
@@ -38,6 +39,8 @@ public class FlansModExplosion extends Explosion
     private final float damageVsPlayer;
     private final float damageVsPlane;
     private final float damageVsVehicle;
+    private final DemolitionTerrainExplosion.Profile demolitionTerrain;
+    private final MovingObjectPosition terrainImpact;
 	//是否破坏常规方块
     public boolean breakBlocks;
 	//是否破坏可破坏方块
@@ -54,6 +57,15 @@ public class FlansModExplosion extends Explosion
 			double x, double y, double z, float explosionRadius, float explosionPower, boolean breakBlocks, boolean breakBreakableBlocks,
 			 float damageLiving, float damagePlayer, float damagePlane, float damageVehicle, int smokeCount, int debrisCount)
 	{
+		this(w, e, p, t, x, y, z, explosionRadius, explosionPower, breakBlocks, breakBreakableBlocks,
+				damageLiving, damagePlayer, damagePlane, damageVehicle, smokeCount, debrisCount, null, null);
+	}
+
+	FlansModExplosion(World w, Entity e, EntityPlayer p, InfoType t,
+			double x, double y, double z, float explosionRadius, float explosionPower, boolean breakBlocks, boolean breakBreakableBlocks,
+			float damageLiving, float damagePlayer, float damagePlane, float damageVehicle, int smokeCount, int debrisCount,
+			DemolitionTerrainExplosion.Profile demolitionTerrain, MovingObjectPosition terrainImpact)
+	{
 		super(w, e, x, y, z, explosionRadius);
 		this.radius = explosionRadius;
 		power = explosionPower;
@@ -68,6 +80,8 @@ public class FlansModExplosion extends Explosion
         damageVsLiving  = damageLiving;
         damageVsPlane   = damagePlane;
         damageVsVehicle = damageVehicle;
+        this.demolitionTerrain = demolitionTerrain;
+        this.terrainImpact = terrainImpact;
         canceled = net.minecraftforge.event.ForgeEventFactory.onExplosionStart(worldObj, this);
         if (canceled) return;
         doExplosionA();
@@ -102,12 +116,10 @@ public class FlansModExplosion extends Explosion
 		return "fmur:explosion";
 	}
 
-	@Override
-	public void doExplosionA()
+	private Set<ChunkPosition> collectLegacyTerrain()
 	{
 		Integrations.prepareExplosionWGC(this, radius * power, breakBlocks || breakBreakableBlocks);
-		float f = explosionSize;
-		HashSet hashset = new HashSet();
+		Set<ChunkPosition> hashset = new HashSet<>();
 		double d0;
 		double d1;
 		double d2;
@@ -177,6 +189,18 @@ public class FlansModExplosion extends Explosion
 				}
 			}
 		}
+		return hashset;
+	}
+
+	@Override
+	public void doExplosionA()
+	{
+		float f = explosionSize;
+		double d0;
+		double d1;
+		double d2;
+		boolean traceDemolitionTerrain = demolitionTerrain != null && Integrations.supportsTerrainImpactWGC();
+		Set<ChunkPosition> hashset = traceDemolitionTerrain ? Collections.emptySet() : collectLegacyTerrain();
 
 		Integrations.ExplosionResult wgcoreExplosionDecision = Integrations.evaluateExplosionWGC(
 				this.worldObj,
@@ -207,6 +231,10 @@ public class FlansModExplosion extends Explosion
 		}
 
 		explosionSize *= 2.0F;
+		// The larger M112 radius widens the splash without raising its point-blank entity damage.
+		float entityDamageSize = demolitionTerrain == DemolitionTerrainExplosion.Profile.M112
+				? explosionSize / M112_RADIUS_SCALE : explosionSize;
+		float entityDamageMultiplier = demolitionTerrain == DemolitionTerrainExplosion.Profile.IED ? 2F : 1F;
 		int i = MathHelper.floor_double(explosionX - explosionSize - 1.0D);
 		int j = MathHelper.floor_double(explosionX + explosionSize + 1.0D);
 		int k = MathHelper.floor_double(explosionY - explosionSize - 1.0D);
@@ -263,7 +291,7 @@ public class FlansModExplosion extends Explosion
 					double d10 = (1.0D - d7) * d9;
 
 					EntityDriveable entityDriveable = null;
-					float damage = (float)((d10 * d10 + d10) / 2.0D * 8.0D * explosionSize + 1.0D);
+					float damage = (float)((d10 * d10 + d10) / 2.0D * 8.0D * entityDamageSize + 1.0D);
 					if(entity instanceof EntityPlayer)      damage *= damageVsPlayer;
 					else if(entity instanceof EntityLivingBase) damage *= damageVsLiving;
 					else if(entity instanceof EntityPlane)      damage *= damageVsPlane;
@@ -280,6 +308,7 @@ public class FlansModExplosion extends Explosion
 					if(entityDriveable instanceof EntityPlane)      damage *= damageVsPlane;
 					if(entityDriveable instanceof EntityVehicle)    damage *= damageVsVehicle;
 
+					damage *= entityDamageMultiplier;
 					if( damage > 0.5F)
 					{
 						boolean selfBlast = entity == player && type != null && !player.canAttackPlayer(player);
@@ -304,6 +333,29 @@ public class FlansModExplosion extends Explosion
 			}
 		}
 		explosionSize = f;
+		if (traceDemolitionTerrain) {
+			affectedBlockPositions.clear();
+			if (breakBreakableBlocks && !canceled && wgcoreExplosionDecision != null
+					&& wgcoreExplosionDecision.isExplosionAllowed() && wgcoreExplosionDecision.isBlockDamageAllowed()) {
+				applyDemolitionTerrain();
+			}
+		}
+	}
+
+	private void applyDemolitionTerrain() {
+		// WGCore's Forge hook sees an empty terrain list and the explicit impacts are evaluated once here.
+		Map<ChunkPosition, Double> impacts =
+				new DemolitionTerrainExplosion(worldObj, this, demolitionTerrain, terrainImpact).impacts();
+		if (impacts.isEmpty()) return;
+		if (!Integrations.isWGCoreIntegrationEnabled()) {
+			affectedBlockPositions.addAll(impacts.keySet());
+			return;
+		}
+		Integrations.ExplosionResult decision = Integrations.evaluateTerrainImpactWGC(
+				worldObj, getWGCoreActingEntity(), this, getWGCoreExplosionTypeId(), impacts);
+		if (decision != null && decision.isExplosionAllowed() && decision.isBlockDamageAllowed()) {
+			affectedBlockPositions.addAll(decision.isFiltered() ? decision.getFilteredAffectedBlocks() : impacts.keySet());
+		}
 	}
 
 	public void spawnParticle(int numSmoke, int numDebris)

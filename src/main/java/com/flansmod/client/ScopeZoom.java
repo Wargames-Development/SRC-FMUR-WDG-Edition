@@ -7,7 +7,8 @@ import net.minecraft.util.MathHelper;
 
 /** Client-only magnification setting for the most recently aimed optic. */
 final class ScopeZoom {
-    private static final float WHEEL_UNITS_PER_RANGE = 120F * 12F;
+    private static final float LEGACY_WHEEL_UNITS_PER_STEP = 120F;
+    private static final float DEFAULT_WHEEL_STEPS_PER_RANGE = 4F;
     private static IScope selected;
     private static float minimum, maximum, target, previous, current;
 
@@ -45,9 +46,12 @@ final class ScopeZoom {
         return isVariable(scope);
     }
 
-    static boolean scroll(IScope scope, int wheel) {
+    static boolean scroll(IScope scope, int wheel, boolean wheelReportsSteps, int speedPercent) {
         if (wheel == 0 || isElcan(scope) || !select(scope)) return false;
-        target = MathHelper.clamp_float(target + wheel / WHEEL_UNITS_PER_RANGE * (maximum - minimum), minimum, maximum);
+        float steps = wheelReportsSteps ? wheel : wheel / LEGACY_WHEEL_UNITS_PER_STEP;
+        float speed = speedPercent / 100F;
+        float change = steps * speed / DEFAULT_WHEEL_STEPS_PER_RANGE * (maximum - minimum);
+        target = MathHelper.clamp_float(target + change, minimum, maximum);
         return true;
     }
 

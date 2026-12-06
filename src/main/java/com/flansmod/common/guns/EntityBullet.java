@@ -177,6 +177,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
     private boolean nearMissTriggered;
     public int penetrationBlockCount = 0;
     private int ticksInAir;
+    private int lastFlightServerTick = FlansMod.ticker;
     private double getPrevDistanceToTarget;
     private boolean spawnLine = true;
     public float pitchOffsetMCLOS = 0.0f; // 垂直偏航（俯仰）
@@ -307,7 +308,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
     public void fastForwardForShooterLatency() {
         if (worldObj == null || worldObj.isRemote || !(owner instanceof EntityPlayerMP)
                 || type == null || !hasPlayerShotContext || isDead
-                || hasLatencySensitiveSpecialBehavior()) {
+                || type.airburstRange > 0F || hasSpecialFlightBehavior()) {
             return;
         }
 
@@ -321,7 +322,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
         }
     }
 
-    private boolean hasLatencySensitiveSpecialBehavior() {
+    private boolean hasSpecialFlightBehavior() {
         return type.torpedo
                 || type.VLS
                 || type.manualGuidance
@@ -335,7 +336,6 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
                 || type.hasSubmunitions
                 || type.livingProximityTrigger > 0F
                 || type.driveableProximityTrigger > 0F
-                || type.airburstRange > 0F
                 || type.lockOnToPlanes
                 || type.lockOnToVehicles
                 || type.lockOnToMechas
@@ -822,6 +822,17 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
 
     @Override
     public void onUpdate() {
+        if (!worldObj.isRemote) {
+            int serverTick = FlansMod.ticker;
+            // Entity age pauses when a chunk update is skipped. Check before any hit logic.
+            if (serverTick - lastFlightServerTick > 1) {
+                discardStalledRound();
+            }
+            if (isDead) {
+                return;
+            }
+            lastFlightServerTick = serverTick;
+        }
         super.onUpdate();
 
         if (!tracerOriginSet) {
@@ -2229,6 +2240,19 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
                 && type.isLargeCaliber() && !type.isExtraLargeCaliber();
     }
 
+    private boolean isOrdinaryBallisticRound() {
+        return type != null && isNearMissBallisticRound()
+                && type.fuse <= 0 && type.explosionRadius <= 0F && type.fireRadius <= 0F
+                && !type.programmableAirburst && !type.shootForSettingPos && !hasSpecialFlightBehavior();
+    }
+
+    public void discardStalledRound() {
+        if (!worldObj.isRemote && isOrdinaryBallisticRound()) {
+            // A missing chunk isn't an impact. Skip detonation, drops and impact effects.
+            super.setDead();
+        }
+    }
+
     private boolean stillHoming() {
         if(type.tickEndHoming < 0) {
             return true;
@@ -2581,8 +2605,10 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
             return;
         }
 
-        if (type.despawnTime <= 0) {
-            this.isDead = true;
+        // Ordinary rounds saved in an unloaded chunk must not resume when it reloads.
+        if (type.despawnTime <= 0 || isOrdinaryBallisticRound()) {
+            super.setDead();
+            return;
         }
         double airburstDistance = tag.getDouble("FMURAirburstRemaining");
         if (type.programmableAirburst && Double.isFinite(airburstDistance) && airburstDistance > 0D)

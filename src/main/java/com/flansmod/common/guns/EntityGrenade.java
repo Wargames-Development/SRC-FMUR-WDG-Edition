@@ -105,6 +105,7 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
      * Stores the position of the block this grenade is stuck to. Used to determine when to unstick
      */
     public int stuckToX, stuckToY, stuckToZ;
+    private MovingObjectPosition blockAttachment;
     /**
      * Stop repeat detonations
      */
@@ -588,8 +589,10 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
         }
 
         //If the block we were stuck to is gone, unstick
-        if (stuck && worldObj.isAirBlock(stuckToX, stuckToY, stuckToZ))
+        if (stuck && worldObj.isAirBlock(stuckToX, stuckToY, stuckToZ)) {
             stuck = false;
+            blockAttachment = null;
+        }
 
         //Physics and motion (Don't move if stuck)
         if (!stuck && !type.stickToThrower && !(detonatesOnContact && detonated)) {
@@ -755,6 +758,7 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
                         stuckToX = hit.blockX;
                         stuckToY = hit.blockY;
                         stuckToZ = hit.blockZ;
+                        blockAttachment = hit;
                     }
                 }
             }
@@ -1029,7 +1033,16 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
 
         //Explode
         if (!worldObj.isRemote && type.explosionRadius > 0.1F) {
-            if ((thrower instanceof EntityPlayer)) {
+            if ("c4cn".equals(type.shortName)) {
+                detonateDemolitionCharge(DemolitionTerrainExplosion.Profile.M112,
+                        Math.min(type.explosionRadius, 3.25F) * FlansModExplosion.M112_RADIUS_SCALE,
+                        type.explosionDamageVsLiving,
+                        type.explosionDamageVsPlayer, type.explosionDamageVsPlane, type.explosionDamageVsVehicle);
+            } else if ("wdg_ied".equals(type.shortName)) {
+                detonateDemolitionCharge(DemolitionTerrainExplosion.Profile.IED, type.explosionRadius,
+                        Math.min(type.explosionDamageVsLiving, 0.35F), Math.min(type.explosionDamageVsPlayer, 0.35F),
+                        Math.min(type.explosionDamageVsPlane, 0.2F), Math.min(type.explosionDamageVsVehicle, 0.2F));
+            } else if (thrower instanceof EntityPlayer) {
                 new FlansModExplosion(worldObj, this, (EntityPlayer) thrower, type, posX, posY, posZ,
                         type.explosionRadius, type.explosionPower, TeamsManager.explosions, type.explosionBreaksBlocks,
                         type.explosionDamageVsLiving, type.explosionDamageVsPlayer, type.explosionDamageVsPlane, type.explosionDamageVsVehicle, type.smokeParticleCount, type.debrisParticleCount);
@@ -1103,6 +1116,16 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
             FlansMod.getPacketHandler().sendToAllAround(new PacketFlashBang(type.flashTime), posX, posY, posZ, type.flashRange, dimension);
             setDead();
         }
+    }
+
+    private void detonateDemolitionCharge(DemolitionTerrainExplosion.Profile profile, float radius,
+            float damageLiving, float damagePlayer, float damagePlane, float damageVehicle) {
+        EntityPlayer player = thrower instanceof EntityPlayer ? (EntityPlayer) thrower : null;
+        MovingObjectPosition impact = stuck && stickedEntity == null ? blockAttachment : null;
+        new FlansModExplosion(worldObj, this, player, type, posX, posY, posZ, radius,
+                type.explosionPower, TeamsManager.explosions, type.explosionBreaksBlocks,
+                damageLiving, damagePlayer, damagePlane, damageVehicle,
+                type.smokeParticleCount, type.debrisParticleCount, profile, impact);
     }
 
     private MovingObjectPosition traceBlockImpact(Vec3 start, Vec3 end) {

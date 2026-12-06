@@ -32,6 +32,7 @@ import com.flansmod.common.vector.Vector3f;
 import com.flansmod.common.vector.Vector3i;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -564,7 +565,8 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
             IScope scope = FlansModClient.currentScope;
             if (scope != null && minecraft.currentScreen == null && player.ridingEntity == null
                     && gun.getCurrentScope(held) == scope && GameSettings.isKeyDown(KeyInputHandler.zoomSwitchKey)
-                    && ScopeZoom.scroll(scope, event.dwheel)) {
+                    && ScopeZoom.scroll(scope, event.dwheel, Loader.isModLoaded("lwjgl3ify"),
+                            FlansMod.scopeZoomScrollSpeed)) {
                 event.setCanceled(true);
                 return;
             }

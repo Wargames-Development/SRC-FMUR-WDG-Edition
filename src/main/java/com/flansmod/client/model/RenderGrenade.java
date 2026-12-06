@@ -94,10 +94,14 @@ public class RenderGrenade extends Render implements IItemRenderer {
             }
             renderThrowPose(mc.thePlayer, progress, thrownStack);
         } finally {
-            if (lightmap) mc.entityRenderer.disableLightmap(0D);
             OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, brightnessX, brightnessY);
             GL11.glPopMatrix(); GL11.glMatrixMode(GL11.GL_PROJECTION); GL11.glPopMatrix();
             GL11.glPopAttrib(); GL11.glMatrixMode(matrixMode);
+            if (lightmap) {
+                // The throw cancels the vanilla hand pass, including its lighting cleanup before the HUD.
+                RenderHelper.disableStandardItemLighting();
+                mc.entityRenderer.disableLightmap(0D);
+            }
         }
         return true;
     }
