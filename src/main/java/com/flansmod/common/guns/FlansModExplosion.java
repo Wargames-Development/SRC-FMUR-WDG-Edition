@@ -84,6 +84,20 @@ public class FlansModExplosion extends Explosion
         this.terrainImpact = terrainImpact;
         canceled = net.minecraftforge.event.ForgeEventFactory.onExplosionStart(worldObj, this);
         if (canceled) return;
+        if (!w.isRemote) {
+            float blastSize = demolitionTerrain == DemolitionTerrainExplosion.Profile.M112
+                    ? explosionRadius / M112_RADIUS_SCALE : explosionRadius;
+            // MCHeli's terrain damage is quadratic in sizeBlock. Preserve the power multiplier.
+            float terrainStrength = demolitionTerrain == null
+                    ? explosionRadius * (float) Math.sqrt(Math.max(0F, explosionPower))
+                    : (float) Math.sqrt(demolitionTerrain.sourceDamage / 1.35D);
+            float damageScale = demolitionTerrain == DemolitionTerrainExplosion.Profile.IED ? 2F : 1F;
+            if (MCHeliExplosionBridge.explode(w, e, p, x, y, z, blastSize, terrainStrength,
+                    this.breakBlocks && this.breakBreakableBlocks, terrainImpact,
+                    damageLiving * damageScale, damagePlayer * damageScale,
+                    damagePlane * damageScale, damageVehicle * damageScale))
+                return;
+        }
         doExplosionA();
         doExplosionB(true);
         spawnParticle(smokeCount, debrisCount);
@@ -110,6 +124,24 @@ public class FlansModExplosion extends Explosion
 
 	private Entity getWGCoreActingEntity() {
 		return Integrations.resolveActingEntity(this.player, this.exploder);
+	}
+
+	public static void explodeVanillaStyle(World world, Entity source, double x, double y, double z,
+			float size, boolean destroyBlocks) {
+		explodeVanillaStyle(world, source, x, y, z, size, destroyBlocks, null);
+	}
+
+	static void explodeVanillaStyle(World world, Entity source, double x, double y, double z,
+			float size, boolean destroyBlocks, MovingObjectPosition terrainImpact) {
+		if (!world.isRemote && MCHeliExplosionBridge.isAvailable()) {
+			Explosion event = new Explosion(world, source, x, y, z, size);
+			event.isSmoking = destroyBlocks;
+			if (net.minecraftforge.event.ForgeEventFactory.onExplosionStart(world, event)
+					|| MCHeliExplosionBridge.explode(world, source, null, x, y, z, size, size,
+							destroyBlocks, terrainImpact, 1F, 1F, 1F, 1F))
+				return;
+		}
+		world.createExplosion(source, x, y, z, size, destroyBlocks);
 	}
 
 	private String getWGCoreExplosionTypeId() {

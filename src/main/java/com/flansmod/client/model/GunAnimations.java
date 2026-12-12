@@ -60,6 +60,10 @@ public class GunAnimations {
     private int reloadingSlot = -1;
     private Item reloadingItem;
     private PositionedSoundRecord reloadSound;
+    private Item rackItem;
+    private int rackSlot, rackDuration, rackTimeLeft;
+    private boolean rackSlide, rackAwaitingShot;
+    private Runnable rackShot;
     public float reloadAnimationTime = 0;
     public float reloadAnimationProgress = 0F, lastReloadAnimationProgress = 0F;
     public int reloadAmmoCount = 1;
@@ -112,6 +116,8 @@ public class GunAnimations {
     }
 
     public int getReloadTimeLeft(int equippedSlot, ItemStack equippedGun) {
+        if (rackItem != null && equippedGun != null && equippedGun.getItem() == rackItem && equippedSlot == rackSlot)
+            return Math.max(rackTimeLeft, rackAwaitingShot ? 1 : 0);
         return isReloadEquipped(equippedSlot, equippedGun) ? reloadTimeLeft : 0;
     }
 
@@ -253,6 +259,20 @@ public class GunAnimations {
             if (meleeAnimationProgress > meleeAnimationLength)
                 meleeAnimationProgress = meleeAnimationLength = 0;
         }
+
+        if (rackTimeLeft > 0) {
+            rackTimeLeft--;
+            if (rackSlide)
+                gunSlide = 1F - Math.abs(2F * rackTimeLeft / rackDuration - 1F);
+        }
+        if (rackItem != null && rackTimeLeft == 0 && (!rackAwaitingShot || rackShot != null)) {
+            Runnable shot = rackShot;
+            rackItem = null;
+            rackShot = null;
+            rackAwaitingShot = false;
+            if (shot != null)
+                shot.run();
+        }
     }
 
     //Not to be used for mechas
@@ -303,6 +323,7 @@ public class GunAnimations {
     public void doReload(ItemStack gunStack, int gunSlot, int reloadTime, int pumpDelay, int pumpTime,
             int chargeDelay, int chargeTime, int ammoCount, boolean single, boolean isTactical, String sound,
             boolean applyLocalPlayerEffects) {
+        cancelReloadRack();
         stopReloadSound();
         reloading = true;
         reloadInProgress = true;
@@ -310,10 +331,12 @@ public class GunAnimations {
         reloadingItem = gunStack == null ? null : gunStack.getItem();
         lastReloadAnimationProgress = reloadAnimationProgress = 0F;
         reloadAnimationTime = reloadTime;
-        timeUntilPump = pumpDelay;
+        timeUntilPump = single && pumpDelay > 0 ? reloadTime : pumpDelay;
         timeToPumpFor = pumpTime;
-        timeUntilCharge = chargeDelay;
+        timeUntilCharge = single && chargeDelay > 0 ? reloadTime : chargeDelay;
         timeToChargeFor = chargeTime;
+        if (single)
+            actionSoundPending = false;
         reloadAmmoCount = ammoCount;
         singlesReload = single;
         lastBulletReload = ammoCount - 1;
@@ -336,6 +359,11 @@ public class GunAnimations {
     }
 
     public void cancelReload() {
+        cancelReloadRack();
+        // A server cancellation can arrive after the locally predicted shot has
+        // already started its own pump cycle.
+        if (!reloadInProgress)
+            return;
         stopReloadSound();
         if (localPlayerReload)
             FlansModClient.reloadStart = false;
@@ -349,8 +377,45 @@ public class GunAnimations {
         lastReloadAnimationProgress = 0F;
         timeUntilPump = 0;
         timeUntilCharge = 0;
+        actionSoundPending = false;
         pumping = false;
         charging = false;
+    }
+
+    public void startReloadRack(ItemStack gunStack, int gunSlot, int duration, boolean pump,
+            boolean charge, boolean localPlayer) {
+        cancelReload();
+        rackItem = gunStack.getItem();
+        rackSlot = gunSlot;
+        rackDuration = rackTimeLeft = duration;
+        rackAwaitingShot = localPlayer;
+        rackSlide = !pump && !charge;
+        timeUntilPump = timeUntilCharge = 0;
+        actionSoundPending = false;
+        isGunEmpty = false;
+        pumping = pump;
+        charging = charge;
+        timeToPumpFor = timeToChargeFor = duration;
+        lastPumped = pumped = -1F;
+        lastCharged = charged = -1F;
+    }
+
+    public void confirmReloadRackShot(Runnable shot) {
+        if (rackAwaitingShot)
+            rackShot = shot;
+    }
+
+    private void cancelReloadRack() {
+        if (rackItem == null) return;
+        rackItem = null;
+        rackTimeLeft = 0;
+        rackAwaitingShot = false;
+        rackShot = null;
+        pumping = charging = false;
+        lastPumped = pumped = -1F;
+        lastCharged = charged = -1F;
+        if (rackSlide)
+            lastGunSlide = gunSlide = 0F;
     }
 
     private boolean isReloadEquipped(int equippedSlot, ItemStack equippedGun) {

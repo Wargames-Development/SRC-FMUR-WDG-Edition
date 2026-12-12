@@ -19,10 +19,25 @@
     "category": "player",
     "sounds": ["flansmod:grenade_throw"]
   },
+  "sj6_inject": {
+    "category": "player",
+    "sounds": ["flansmod:stim"]
+  },
   "nokia_ringtone": {
     "category": "player",
     "sounds": ["flansmod:nokia_ringtone"]
   },
+  "nokia_key_0": {"category": "player", "sounds": ["flansmod:nokia/key_0"]},
+  "nokia_key_1": {"category": "player", "sounds": ["flansmod:nokia/key_1"]},
+  "nokia_key_2": {"category": "player", "sounds": ["flansmod:nokia/key_2"]},
+  "nokia_key_3": {"category": "player", "sounds": ["flansmod:nokia/key_3"]},
+  "nokia_key_4": {"category": "player", "sounds": ["flansmod:nokia/key_4"]},
+  "nokia_key_5": {"category": "player", "sounds": ["flansmod:nokia/key_5"]},
+  "nokia_key_6": {"category": "player", "sounds": ["flansmod:nokia/key_6"]},
+  "nokia_key_7": {"category": "player", "sounds": ["flansmod:nokia/key_7"]},
+  "nokia_key_8": {"category": "player", "sounds": ["flansmod:nokia/key_8"]},
+  "nokia_key_9": {"category": "player", "sounds": ["flansmod:nokia/key_9"]},
+  "nokia_call": {"category": "player", "sounds": ["flansmod:nokia/call"]},
   "ied_blast": {
     "category": "player",
     "sounds": [{"name": "minecraft:random.explode", "type": "event"}]

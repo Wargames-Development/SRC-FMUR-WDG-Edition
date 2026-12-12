@@ -1618,7 +1618,7 @@ public abstract class EntityDriveable extends Entity implements IControllable, I
                         }
                     } else {
                         // The part died!
-                        worldObj.createExplosion(this, currentPos.xCoord, currentPos.yCoord, currentPos.zCoord, 1F,
+                        FlansModExplosion.explodeVanillaStyle(worldObj, this, currentPos.xCoord, currentPos.yCoord, currentPos.zCoord, 1F,
                                 false);
                     }
                 }

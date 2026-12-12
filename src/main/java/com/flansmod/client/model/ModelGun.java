@@ -413,6 +413,10 @@ public class ModelGun extends ModelBase {
         render(pumpModel, f);
     }
 
+    public void applyPumpTransform(float pumpProgress) {
+        GL11.glTranslatef(-(1F - Math.abs(pumpProgress)) * pumpHandleDistance, 0F, 0F);
+    }
+
     public void renderaltPump(float f) {
         render(altpumpModel, f);
     }

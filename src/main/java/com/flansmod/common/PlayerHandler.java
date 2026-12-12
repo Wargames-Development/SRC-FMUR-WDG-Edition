@@ -107,7 +107,7 @@ public class PlayerHandler {
     public void onEntityKilled(LivingDeathEvent event) {
         EntityLivingBase entity = event.entityLiving;
         if (entity instanceof EntityPlayer) {
-            getPlayerData((EntityPlayer) entity).playerKilled();
+            getPlayerData((EntityPlayer) entity).playerKilled((EntityPlayer) entity);
         }
     }
 
@@ -205,6 +205,9 @@ public class PlayerHandler {
         } else if (event instanceof PlayerLoggedOutEvent) {
             EntityPlayer player = event.player;
             String username = player.getCommandSenderName();
+            PlayerData data = serverSideData.get(username);
+            if (data != null)
+                data.clearGrenadeThrow(player);
             if (TeamsManager.getInstance().currentRound == null)
                 serverSideData.remove(username);
             else clientsToRemoveAfterThisRound.add(username);

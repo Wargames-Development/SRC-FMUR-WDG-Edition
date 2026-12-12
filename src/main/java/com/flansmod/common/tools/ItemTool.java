@@ -297,8 +297,10 @@ public class ItemTool extends ItemFood {
 		if (!isNokia()) return;
 		if (!player.isEntityAlive() || player.ridingEntity != null)
 			player.clearItemInUse();
-		else if (player.worldObj.isRemote && remaining == NOKIA_CALL_TICKS - NOKIA_RING_START)
-			FlansMod.proxy.onNokiaRinging(player, stack);
+		else if (player.worldObj.isRemote) {
+			// Vanilla decrements the counter after this callback and before the next render.
+			FlansMod.proxy.onNokiaDialTick(player, stack, NOKIA_CALL_TICKS - remaining + 1);
+		}
 	}
 
 	@Override

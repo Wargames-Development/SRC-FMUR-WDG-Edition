@@ -217,6 +217,7 @@ public class PacketHandler extends MessageToMessageCodec<FMLProxyPacket, PacketB
         registerClientPacket(PacketZZOpStatus.class);
         registerServerPacket(PacketZZProgramAirburst.class);
         registerBidirectionalPacket(PacketZZZDoorUse.class);
+        registerClientPacket(PacketZZZInjectorCooldown.class);
         MinecraftForge.EVENT_BUS.register(new PacketZZZDoorUse());
     }
 

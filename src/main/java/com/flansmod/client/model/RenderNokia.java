@@ -124,18 +124,33 @@ public class RenderNokia implements IItemRenderer {
         return t * t * (3F - 2F * t);
     }
 
-    public static void playRingtone(EntityPlayer player, ItemStack stack) {
-        Minecraft.getMinecraft().getSoundHandler().playSound(new Ringtone(player, stack));
+    public static void playDialSound(EntityPlayer player, ItemStack stack, int elapsed) {
+        ResourceLocation sound;
+        float volume = 1F;
+        if (elapsed == ItemTool.NOKIA_RING_START) {
+            sound = new ResourceLocation("flansmod", "nokia_ringtone");
+        } else if (elapsed == CALL_KEY_TICK) {
+            sound = new ResourceLocation("flansmod", "nokia_call");
+            volume = 0.3F;
+        } else {
+            int dialTick = elapsed - FIRST_KEY_TICK;
+            if (dialTick < 0 || dialTick >= NUMBER.length() * KEY_INTERVAL || dialTick % KEY_INTERVAL != 0)
+                return;
+            sound = new ResourceLocation("flansmod", "nokia_key_" + NUMBER.charAt(dialTick / KEY_INTERVAL));
+        }
+        Minecraft.getMinecraft().getSoundHandler().playSound(new DialSound(sound, volume, player, stack));
     }
 
-    private static final class Ringtone extends MovingSound {
+    private static final class DialSound extends MovingSound {
         private final EntityPlayer player;
         private final ItemStack stack;
 
-        private Ringtone(EntityPlayer player, ItemStack stack) {
-            super(new ResourceLocation("flansmod", "nokia_ringtone"));
+        private DialSound(ResourceLocation sound, float volume, EntityPlayer player, ItemStack stack) {
+            super(sound);
+            this.volume = volume;
             this.player = player;
             this.stack = stack;
+            // Use stereo clips to prevent panning. NONE disables distance attenuation.
             field_147666_i = AttenuationType.NONE;
         }
 

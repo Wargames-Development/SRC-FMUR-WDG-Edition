@@ -129,7 +129,7 @@ def install(pack_root, check=False):
     for pack in sorted(pack_root.iterdir()):
         if not pack.is_dir():
             continue
-        entries, gun_keys = {}, set()
+        entries, renamed_keys = {}, set()
         for folder in sorted(pack.iterdir()):
             if folder.name not in ITEM_FOLDERS or not folder.is_dir():
                 continue
@@ -140,11 +140,11 @@ def install(pack_root, check=False):
                 if not short or "Name" not in values:
                     continue
                 text = original
-                for key, value in catalog.get("item_rules", {}).get(short, {}).items():
+                rules = catalog.get("item_rules", {}).get(short, {})
+                for key, value in rules.items():
                     text = replace(text, key, value)
                 if folder.name == "guns":
                     seen_guns.add(short)
-                    gun_keys.add("item." + short + ".name")
                     data = catalog["guns"].get(short)
                     if data is None:
                         errors.append("Unreviewed gun: " + str(path))
@@ -182,7 +182,10 @@ def install(pack_root, check=False):
                             stream.write(text)
                     counts["definitions"] += 1
                 prefix = "tile." if folder.name in {"boxes", "armorBoxes", "blocks"} else "item."
-                entries[prefix + short + ".name"] = fields(text)["Name"]
+                key = prefix + short + ".name"
+                entries[key] = fields(text)["Name"]
+                if folder.name in {"guns", "attachments"} or "Name" in rules:
+                    renamed_keys.add(key)
         if not entries:
             continue
         language = pack / "assets/flansmod/lang/en_US.lang"
@@ -190,9 +193,8 @@ def install(pack_root, check=False):
         lines = current.splitlines()
         present = {line.split("=", 1)[0] for line in lines if "=" in line}
         # Existing translations win except names deliberately revised in this task.
-        override = gun_keys | {"item." + k + ".name" for k in catalog["attachments"]}
         updated = [line.split("=", 1)[0] + "=" + entries[line.split("=", 1)[0]]
-                   if "=" in line and line.split("=", 1)[0] in override & entries.keys()
+                   if "=" in line and line.split("=", 1)[0] in renamed_keys
                    else line for line in lines]
         missing = sorted(entries.keys() - present)
         updated.extend(key + "=" + entries[key] for key in missing)

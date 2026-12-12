@@ -7,6 +7,7 @@ import com.flansmod.client.TickHandlerClient;
 import com.flansmod.client.debug.EntityDebugDot;
 import com.flansmod.client.debug.EntityDebugVector;
 import com.flansmod.client.model.GunAnimations;
+import com.flansmod.client.model.ModelGun;
 import com.flansmod.common.FlansMod;
 import com.flansmod.common.PlayerData;
 import com.flansmod.common.PlayerHandler;
@@ -252,7 +253,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
             gun.getTagCompound().setTag(CHAMBERED_ROUND_TAG, round.writeToNBT(new NBTTagCompound()));
     }
 
-    private boolean hasLoadedRound(ItemStack gun, GunType gunType) {
+    public boolean hasLoadedRound(ItemStack gun, GunType gunType) {
         if (getChamberedRound(gun) != null)
             return true;
         for (int slot = 0; slot < gunType.getNumAmmoItemsInGun(gun); slot++) {
@@ -515,10 +516,6 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                                 } else {
                                     //Send packet when firing a semi or starting to fire a full
                                     if (leftMouseHeld && !lastLeftMouseHeld && offHandGunType.getFireMode(offHandGunStack) != EnumFireMode.RAILGUN) {
-                                        if (offHandGunType.getNumAmmoItemsInGun(offHandGunStack) > 1
-                                                && hasLoadedRound(offHandGunStack, offHandGunType)
-                                                && FlansModClient.reloadTime(true) > 0)
-                                            FlansModClient.getGunAnimations(player, true).cancelReload();
                                         sendGunFirePacket(player, true, true);
                                         if (clientSideShoot(player, offHandGunStack, offHandGunType, true))
                                             player.inventory.setInventorySlotContents(data.offHandGunSlot - 1, null);
@@ -563,10 +560,6 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                     } else {
                         //Send packet when firing a semi or starting to fire a full
                         if (rightMouseHeld && !lastRightMouseHeld && type.getFireMode(itemstack) != EnumFireMode.RAILGUN) {
-                            if (type.getNumAmmoItemsInGun(itemstack) > 1
-                                    && hasLoadedRound(itemstack, type)
-                                    && FlansModClient.reloadTime(false) > 0)
-                                FlansModClient.getGunAnimations(player, false).cancelReload();
                             sendGunFirePacket(player, false, true);
                             if (clientSideShoot(player, itemstack, type, false))
                                 player.inventory.setInventorySlotContents(player.inventory.currentItem, null);
@@ -792,50 +785,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                 }
             }
             if (hasAmmo) {
-                GunAnimations animations;
-                if (left) {
-                    if (FlansModClient.gunAnimationsLeft.containsKey(player))
-                        animations = FlansModClient.gunAnimationsLeft.get(player);
-                    else {
-                        animations = new GunAnimations();
-                        FlansModClient.gunAnimationsLeft.put(player, animations);
-                    }
-                } else {
-                    if (FlansModClient.gunAnimationsRight.containsKey(player))
-                        animations = FlansModClient.gunAnimationsRight.get(player);
-                    else {
-                        animations = new GunAnimations();
-                        FlansModClient.gunAnimationsRight.put(player, animations);
-                    }
-                }
-                int pumpDelay = gunType.model == null ? 0 : gunType.model.pumpDelay;
-                int pumpTime = gunType.model == null ? 1 : gunType.model.pumpTime;
-                int hammerDelay = gunType.model == null ? 0 : gunType.model.hammerDelay;
-                int casingDelay = gunType.model == null ? 0 : gunType.model.casingDelay;
-                float hammerAngle = gunType.model == null ? 0 : gunType.model.hammerAngle;
-                float althammerAngle = gunType.model == null ? 0 : gunType.model.althammerAngle;
-
-//				animations.onGunEmpty(onLastBullet);
-                if(gunType.getFireMode(stack) == EnumFireMode.MINIGUN && minigunSpeed < type.minigunStartSpeed) {
-                    animations.miniGunRotate();
-                } else {
-                    animations.doShoot(pumpDelay, pumpTime, hammerDelay, hammerAngle, althammerAngle, casingDelay);
-                    TickHandlerClient.triggerShotScreenShake(
-                            FlansModClient.currentScope != null ? 0.5F : 0.3F);
-                }
-
-                //Old client side recoil, moved to PacketGunRecoil
-                if(FlansModClient.recoilOnClient) {
-                    //TODO 加特林无后座
-                    if (gunType.getFireMode(stack) == EnumFireMode.MINIGUN && minigunSpeed < type.minigunStartSpeed) {
-                    } else {
-                        FlansModClient.playerRecoilPitch += gunType.getRecoilPitch(stack, player.isSneaking(), player.isSprinting());
-                        FlansModClient.playerRecoilYaw += gunType.getRecoilYaw(stack, player.isSneaking(), player.isSprinting());
-                    }
-                }
-                if (left)
-                    FlansModClient.shootTimeLeft += gunType.getShootDelay(stack);
-                else FlansModClient.shootTimeRight += gunType.getShootDelay(stack);
+                playShotAnimation(player, stack, gunType, left);
                 if (gunType.consumeGunUponUse)
                     return true;
 
@@ -854,6 +804,28 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
         }
 
         return false;
+    }
+
+    @SideOnly(Side.CLIENT)
+    public void playShotAnimation(EntityPlayer player, ItemStack stack, GunType gunType, boolean left) {
+        GunAnimations animations = FlansModClient.getGunAnimations(player, left);
+        if (gunType.getFireMode(stack) == EnumFireMode.MINIGUN && minigunSpeed < type.minigunStartSpeed) {
+            animations.miniGunRotate();
+        } else {
+            ModelGun model = gunType.model;
+            animations.doShoot(model == null ? 0 : model.pumpDelay, model == null ? 1 : model.pumpTime,
+                    model == null ? 0 : model.hammerDelay, model == null ? 0F : model.hammerAngle,
+                    model == null ? 0F : model.althammerAngle, model == null ? 0 : model.casingDelay);
+            TickHandlerClient.triggerShotScreenShake(FlansModClient.currentScope != null ? 0.5F : 0.3F);
+            if (FlansModClient.recoilOnClient) {
+                FlansModClient.playerRecoilPitch += gunType.getRecoilPitch(stack, player.isSneaking(), player.isSprinting());
+                FlansModClient.playerRecoilYaw += gunType.getRecoilYaw(stack, player.isSneaking(), player.isSprinting());
+            }
+        }
+        if (left)
+            FlansModClient.shootTimeLeft += gunType.getShootDelay(stack);
+        else
+            FlansModClient.shootTimeRight += gunType.getShootDelay(stack);
     }
 
     @SideOnly(Side.CLIENT)
@@ -1345,8 +1317,14 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                     boolean continuous = mode == EnumFireMode.FULLAUTO || mode == EnumFireMode.MINIGUN;
                     boolean wasHeld = left ? data.isShootingLeft : data.isShootingRight;
                     // Held-trigger aim updates arrive as fire packets during full-auto reloads.
-                    if ((!continuous || !wasHeld) && firingGun.hasLoadedRound(firingStack, firingGun.type))
-                        data.cancelSingleReload(player, firingStack, left);
+                    if ((!continuous || !wasHeld) && firingGun.hasLoadedRound(firingStack, firingGun.type)
+                            && data.startReloadRack(player, firingStack, left)) {
+                        if (left)
+                            data.isShootingLeft = continuous;
+                        else
+                            data.isShootingRight = continuous;
+                        return;
+                    }
                 }
             }
             if (left && data.offHandGunSlot != 0) {
@@ -1382,6 +1360,11 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
     }
 
     public ItemStack tryToShoot(ItemStack gunStack, GunType gunType, World world, EntityPlayerMP entityplayer, boolean left) {
+        return tryToShoot(gunStack, gunType, world, entityplayer, left, null);
+    }
+
+    public ItemStack tryToShoot(ItemStack gunStack, GunType gunType, World world, EntityPlayerMP entityplayer,
+            boolean left, Runnable afterShot) {
         PlayerData data = PlayerHandler.getPlayerData(entityplayer);
         if (data == null || !entityplayer.isEntityAlive()) {
             if (data != null)
@@ -1436,7 +1419,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
 
                 if (empty && type.explodeOnEmpty) {
                     if (!world.isRemote) {
-                        world.newExplosion(null, entityplayer.posX, entityplayer.posY, entityplayer.posZ, 1.0F, false, false);
+                        FlansModExplosion.explodeVanillaStyle(world, null, entityplayer.posX, entityplayer.posY, entityplayer.posZ, 1F, false);
                     }
                     return gunStack;
                 }
@@ -1517,6 +1500,8 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                 ShootableType projectile = heatProjectile != null ? heatProjectile
                         : ((ItemShootable) bulletStack.getItem()).type;
                 shoot(gunStack, gunType, world, projectile, bulletStack, entityplayer, left);
+                if (afterShot != null)
+                    afterShot.run();
                 canClick = true;
 
                 if (gunType.useHeatSystem) {
@@ -1547,7 +1532,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
         } else {
             if(type.explodeOnEmpty) {
                 if(!world.isRemote) {
-                    world.newExplosion(null, entityplayer.posX, entityplayer.posY, entityplayer.posZ, 1.0F, false , false);
+                    FlansModExplosion.explodeVanillaStyle(world, null, entityplayer.posX, entityplayer.posY, entityplayer.posZ, 1F, false);
                 }
                 return gunStack;
             }

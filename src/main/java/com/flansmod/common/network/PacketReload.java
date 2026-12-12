@@ -2,17 +2,20 @@ package com.flansmod.common.network;
 
 import com.flansmod.client.FlansModClient;
 import com.flansmod.client.model.GunAnimations;
+import com.flansmod.client.model.ModelGun;
 import com.flansmod.common.FlansMod;
 import com.flansmod.common.PlayerData;
 import com.flansmod.common.PlayerHandler;
 import com.flansmod.common.guns.item.ItemGun;
 import com.flansmod.common.guns.item.ItemShootable;
+import com.flansmod.common.guns.EnumFireMode;
 import com.flansmod.common.guns.type.AttachmentType;
 import com.flansmod.common.guns.type.GunType;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -23,6 +26,9 @@ import net.minecraft.item.ItemStack;
 public class PacketReload extends PacketBase {
 
     public static final float ANIMATION_SYNC_RANGE = 160F;
+    public static final int INTERRUPTED_RACK_TICKS = 8;
+    // These server responses reuse the existing cancellation fields and wire layout.
+    public static final int INTERRUPTED_RACK_SHOT = -1;
 
     /**
      * 是否为左手换弹
@@ -160,7 +166,8 @@ public class PacketReload extends PacketBase {
     //服务端处理逻辑
     @Override
     public void handleServerSide(EntityPlayerMP playerEntity) {
-        PlayerHandler.getPlayerData(playerEntity).requestReload(this);
+        if (reloadTime == 0 && amount == 0)
+            PlayerHandler.getPlayerData(playerEntity).requestReload(this);
     }
 
     public void applyReloadIntent(EntityPlayerMP playerEntity, PlayerData data) {
@@ -263,6 +270,14 @@ public class PacketReload extends PacketBase {
     @Override
     @SideOnly(Side.CLIENT)
     public void handleClientSide(EntityPlayer clientPlayer) {
+        Minecraft.getMinecraft().func_152344_a(() -> {
+            if (clientPlayer != null && clientPlayer == Minecraft.getMinecraft().thePlayer)
+                applyClientReload(clientPlayer);
+        });
+    }
+
+    @SideOnly(Side.CLIENT)
+    private void applyClientReload(EntityPlayer clientPlayer) {
         EntityPlayer animationPlayer = clientPlayer;
         if (playerId >= 0 && playerId != clientPlayer.getEntityId()) {
             Entity entity = clientPlayer.worldObj.getEntityByID(playerId);
@@ -271,7 +286,7 @@ public class PacketReload extends PacketBase {
             animationPlayer = (EntityPlayer) entity;
         }
 
-        if (reloadTime <= 0) {
+        if (reloadTime == 0 && amount != INTERRUPTED_RACK_SHOT) {
             GunAnimations animations = left ? FlansModClient.gunAnimationsLeft.get(animationPlayer)
                     : FlansModClient.gunAnimationsRight.get(animationPlayer);
             if (animations != null)
@@ -281,6 +296,33 @@ public class PacketReload extends PacketBase {
 
         boolean localPlayer = animationPlayer == clientPlayer;
         PlayerData data = PlayerHandler.getPlayerData(animationPlayer, Side.CLIENT);
+        if (data == null) return;
+
+        if (reloadTime == 0) {
+            if (localPlayer)
+                FlansModClient.getGunAnimations(clientPlayer, left).confirmReloadRackShot(() -> {
+                    int equippedSlot = left ? data.offHandGunSlot - 1 : clientPlayer.inventory.currentItem;
+                    if (!clientPlayer.isEntityAlive() || clientPlayer != Minecraft.getMinecraft().thePlayer
+                            || equippedSlot < 0 || equippedSlot != gunSlot)
+                        return;
+                    ItemStack held = clientPlayer.inventory.getStackInSlot(equippedSlot);
+                    if (held != null && held.getItem() instanceof ItemGun) {
+                        ItemGun gun = (ItemGun) held.getItem();
+                        if (!gunTypeShortName.equals(gun.type.shortName))
+                            return;
+                        gun.playShotAnimation(clientPlayer, held, gun.type, left);
+                        if (gun.type.getFireMode(held) == EnumFireMode.BURST) {
+                            int remaining = Math.max(0, gun.type.getNumBurstRounds(held) - 1);
+                            if (left)
+                                data.burstRoundsRemainingLeft = remaining;
+                            else
+                                data.burstRoundsRemainingRight = remaining;
+                        }
+                    }
+                });
+            return;
+        }
+
         int animationSlot = gunSlot;
         ItemStack stack;
         if (localPlayer) {
@@ -309,6 +351,14 @@ public class PacketReload extends PacketBase {
         if (type != null && type.item instanceof ItemGun) {
             if (stack == null || stack.getItem() != type.item)
                 stack = new ItemStack(type.item);
+            GunAnimations animations = FlansModClient.getGunAnimations(animationPlayer, left);
+            if (reloadTime == -INTERRUPTED_RACK_TICKS) {
+                ModelGun model = type.model;
+                boolean pump = model != null && model.pumpHandleDistance != 0F;
+                boolean charge = !pump && model != null && model.chargeHandleDistance != 0F;
+                animations.startReloadRack(stack, animationSlot, INTERRUPTED_RACK_TICKS, pump, charge, localPlayer);
+                return;
+            }
 
             boolean empty = !tacticalReload;
             if (gunTypeShortName.isEmpty()) {
@@ -326,7 +376,6 @@ public class PacketReload extends PacketBase {
             int animationReloadTime = Math.max(0, reloadTime);
 
             //Apply animations
-            GunAnimations animations = FlansModClient.getGunAnimations(animationPlayer, left);
             int pumpDelay = type.model == null ? 0 : type.model.pumpDelayAfterReload;
             int pumpTime = type.model == null ? 1 : type.model.pumpTime;
             int chargeDelay = type.model == null ? 0 : type.model.chargeDelayAfterReload;

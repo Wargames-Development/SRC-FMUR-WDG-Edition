@@ -132,6 +132,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
      * Stop repeat detonations
      */
     public boolean detonated = false;
+    private MovingObjectPosition blockDetonationImpact;
     /**
      * For homing missiles
      */
@@ -1680,7 +1681,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
                         }
 
                         if (motion.lengthSquared() < 0.1F * initialSpeed) {
-                            setPosition(hitVec.xCoord, hitVec.yCoord, hitVec.zCoord);
+                            setBlockImpactPosition(raytraceResult, true);
                             setDead();
                         } else {
                             float lambda = postHitVel.length() / motion.length();
@@ -1706,7 +1707,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
                         if (bounceNum < type.bounceLimit) {
                             bounceNum++;
                         } else {
-                            setBlockImpactPosition(raytraceResult);
+                            setBlockImpactPosition(raytraceResult, type.detonateOnBouncinessLimit);
                             setVelocity(0, 0, 0);
                             if (type.detonateOnBouncinessLimit) {
                                 setDead();
@@ -1714,7 +1715,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
                         }
 
                     } else {
-                        setBlockImpactPosition(raytraceResult);
+                        setBlockImpactPosition(raytraceResult, true);
                         setDead();
                     }
                     break;
@@ -2360,9 +2361,11 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
         setDead();
     }
 
-    private void setBlockImpactPosition(MovingObjectPosition hit) {
+    private void setBlockImpactPosition(MovingObjectPosition hit, boolean detonatesHere) {
         Vec3 position = hit.hitVec;
         if (!worldObj.isRemote && type.explosionRadius > 0.1F) {
+            if (detonatesHere)
+                blockDetonationImpact = hit;
             // A blast on the solid side of the face is occluded even from exposed players.
             double[] normal = getHitNormal(hit.sideHit);
             position = position.addVector(normal[0] * 0.001D, normal[1] * 0.001D, normal[2] * 0.001D);
@@ -2529,18 +2532,23 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
             return;
         detonated = true;
 
-        //Play detonate sound
-        PacketPlaySound.sendSoundPacket(posX, posY, posZ, FlansMod.soundRange, dimension, type.detonateSound, true);
+        boolean nativeBlast = MCHeliExplosionBridge.handlesBlast(type.explosionRadius);
+        if (!worldObj.isRemote && !nativeBlast)
+            PacketPlaySound.sendSoundPacket(posX, posY, posZ, FlansMod.soundRange, dimension, type.detonateSound, true);
 
         //Explode
         if (!worldObj.isRemote && type.explosionRadius > 0.1F) {
             if ((owner instanceof EntityPlayer)) {
                 new FlansModExplosion(worldObj, this, (EntityPlayer) owner, type, posX, posY, posZ,
                         type.explosionRadius, type.explosionPower, TeamsManager.explosions, type.explosionBreaksBlocks,
-                        type.explosionDamageVsLiving, type.explosionDamageVsPlayer, type.explosionDamageVsPlane, type.explosionDamageVsVehicle, type.smokeParticleCount, type.debrisParticleCount);
+                        type.explosionDamageVsLiving, type.explosionDamageVsPlayer, type.explosionDamageVsPlane,
+                        type.explosionDamageVsVehicle, type.smokeParticleCount, type.debrisParticleCount,
+                        null, blockDetonationImpact);
                 isDead = true;
             } else {
-                worldObj.createExplosion(this, posX, posY, posZ, type.explosionRadius, FlansMod.explosionBlockDestructionEnabled && TeamsManager.explosions && type.explosionBreaksBlocks);
+                FlansModExplosion.explodeVanillaStyle(worldObj, this, posX, posY, posZ, type.explosionRadius,
+                        FlansMod.explosionBlockDestructionEnabled && TeamsManager.explosions
+                                && type.explosionBreaksBlocks, blockDetonationImpact);
                 isDead = true;
             }
         }
@@ -2562,9 +2570,9 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
         }
 
         //Make explosion particles
-        for (int i = 0; i < type.explodeParticles; i++) {
-            worldObj.spawnParticle(type.explodeParticleType, posX, posY, posZ, rand.nextGaussian(), rand.nextGaussian(), rand.nextGaussian());
-        }
+        if (!nativeBlast)
+            for (int i = 0; i < type.explodeParticles; i++)
+                worldObj.spawnParticle(type.explodeParticleType, posX, posY, posZ, rand.nextGaussian(), rand.nextGaussian(), rand.nextGaussian());
 
         //Drop item upon detonation, after explosions and whatnot
         if (!worldObj.isRemote && type.dropItemOnDetonate != null) {

@@ -534,7 +534,7 @@ public class EntityMecha extends EntityDriveable
         	FlansMod.getPacketHandler().sendToAllAround(new PacketDriveableDamage(this), posX, posY, posZ, FlansMod.driveableUpdateRange, dimension);
         	if(blockDamageFromFalling > 1)
         	{
-				worldObj.createExplosion(this, posX, posY, posZ, blockDamageFromFalling,
+				FlansModExplosion.explodeVanillaStyle(worldObj, this, posX, posY, posZ, blockDamageFromFalling,
 						FlansMod.explosionBlockDestructionEnabled && TeamsManager.explosions);
         	}
         }

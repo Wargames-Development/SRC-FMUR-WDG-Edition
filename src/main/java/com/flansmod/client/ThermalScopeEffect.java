@@ -1107,6 +1107,8 @@ public final class ThermalScopeEffect {
         drawModelLensRefreshRate(mc, activeProfile(), scaledWidth);
         GL11.glPopMatrix();
 
+        if (drawScopeReticle(mc, width, height)) return;
+
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glColor4f(0.3F, 1F, 0.35F, 1F);
         float reticleScale = width / 768F;
@@ -1149,10 +1151,10 @@ public final class ThermalScopeEffect {
         mc.fontRenderer.drawStringWithShadow(label, x, MODEL_LENS_CAP_Y, 0xFFFFFF);
     }
 
-	private static void drawScopeReticle(Minecraft mc, int width, int height) {
+	private static boolean drawScopeReticle(Minecraft mc, int width, int height) {
 		String reticle = getPictureInPictureReticle(FlansModClient.currentScope);
 		if (!TickHandlerClient.bindScopeOverlay(mc, reticle)) {
-			return;
+			return false;
 		}
 
 		GL11.glEnable(GL11.GL_TEXTURE_2D);
@@ -1175,6 +1177,7 @@ public final class ThermalScopeEffect {
 		} finally {
 			if (colorApplied) GL11.glPopAttrib();
 		}
+		return true;
 	}
 
 	static String getPictureInPictureReticle(IScope scope) {

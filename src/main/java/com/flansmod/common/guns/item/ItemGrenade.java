@@ -8,6 +8,7 @@ import com.flansmod.common.guns.EntityBullet;
 import com.flansmod.common.guns.EntityGrenade;
 import com.flansmod.common.guns.EntityShootable;
 import com.flansmod.common.guns.type.GrenadeType;
+import com.flansmod.common.network.PacketZZZInjectorCooldown;
 import com.flansmod.common.tools.ItemTool;
 import com.flansmod.common.types.IFlanItem;
 import com.flansmod.common.types.InfoType;
@@ -24,7 +25,9 @@ import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 
@@ -37,14 +40,33 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 	public static final int THROW_ANIMATION_TICKS = 40;
 	public static final int THROW_PIN_PULL_TICKS = 4;
 	public static final int THROW_RELEASE_TICKS = 20;
+	public static final int INJECTOR_CONTACT_TICKS = 10;
+	public static final int INJECTOR_DROP_TICKS = INJECTOR_CONTACT_TICKS + 30;
+	public static final int INJECTOR_RECOVERY_TICKS = 10;
 	public GrenadeType type;
 
 	public int getThrowAnimationTicks() {
+		if (isInjector()) return INJECTOR_DROP_TICKS + INJECTOR_RECOVERY_TICKS;
+		if (isSupply()) return 16;
 		return usesChargeThrow() ? 12 : THROW_ANIMATION_TICKS;
 	}
 
 	public int getThrowReleaseTicks() {
+		if (isInjector()) return INJECTOR_DROP_TICKS;
+		if (isSupply()) return 10;
 		return usesChargeThrow() ? 4 : THROW_RELEASE_TICKS;
+	}
+
+	public boolean isInjector() {
+		return "epipen".equals(type.shortName) || "epipen2".equals(type.shortName);
+	}
+
+	public boolean isSupply() {
+		return type.isAmmoBag || type.isMedicBag;
+	}
+
+	public boolean pullsPin() {
+		return !isInjector() && !isSupply() && !usesChargeThrow() && !type.isMolotov();
 	}
 
 	public boolean usesChargeThrow() {
@@ -168,9 +190,13 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 			return stack;
 		}
 		PlayerData data = PlayerHandler.getPlayerData(player, world.isRemote ? Side.CLIENT : Side.SERVER);
-		//If can throw grenade
-		if(type.canThrow && player.isEntityAlive() && data != null && data.shootTimeRight <= 0 && data.shootTimeLeft <= 0)
+		if (type.canThrow && player.isEntityAlive() && data != null && data.shootTimeRight <= 0 && data.shootTimeLeft <= 0)
 		{
+			if (isInjector()) {
+				if (!player.isUsingItem() && data.getInjectorCooldownRemaining() <= 0F)
+					player.setItemInUse(stack, getMaxItemUseDuration(stack));
+				return stack;
+			}
 			//Delay the next throw / weapon fire / whatnot
 			// Shared client prediction and server enforcement, including slot changes.
 			data.shootTimeRight = Math.max(type.throwDelay, getThrowAnimationTicks());
@@ -181,10 +207,44 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 		return stack;
 	}
 
+	@Override
+	public int getMaxItemUseDuration(ItemStack stack) {
+		return isInjector() ? INJECTOR_DROP_TICKS : super.getMaxItemUseDuration(stack);
+	}
+
+	@Override
+	public void onUsingTick(ItemStack stack, EntityPlayer player, int remaining) {
+		if (!isInjector()) return;
+		if (!type.canThrow || !player.isEntityAlive() || player.ridingEntity != null) {
+			player.clearItemInUse();
+		} else if (player.worldObj.isRemote && remaining == INJECTOR_DROP_TICKS - INJECTOR_CONTACT_TICKS + 1) {
+			// Vanilla decrements the remaining use time after this callback.
+			FlansMod.proxy.onInjectorContact(player, stack);
+		}
+	}
+
+	@Override
+	public ItemStack onEaten(ItemStack stack, World world, EntityPlayer player) {
+		if (!isInjector()) return super.onEaten(stack, world, player);
+		if (world.isRemote || !type.canThrow || !player.isEntityAlive() || player.ridingEntity != null
+				|| !player.isUsingItem() || player.getHeldItem() != stack || stack.stackSize <= 0) return stack;
+
+		PlayerData data = PlayerHandler.getPlayerData(player, Side.SERVER);
+		if (data == null || data.getInjectorCooldownRemaining() > 0F) return stack;
+		for (PotionEffect effect : type.smokeEffects)
+			player.addPotionEffect(new PotionEffect(effect));
+		if (!player.capabilities.isCreativeMode)
+			stack.stackSize--;
+		data.startInjectorCooldown();
+		if (player instanceof EntityPlayerMP)
+			FlansMod.getPacketHandler().sendTo(new PacketZZZInjectorCooldown(), (EntityPlayerMP) player);
+		return stack;
+	}
+
 	/** Called after the server validates the held stack at the animation's release tick. */
 	public void releaseThrow(ItemStack stack, World world, EntityPlayer player, PlayerData data)
 	{
-		if (world.isRemote) return;
+		if (world.isRemote || isInjector()) return;
 		//Create a new grenade entity
 		EntityGrenade grenade = new EntityGrenade(world, type, player);
 		//Spawn the entity server side

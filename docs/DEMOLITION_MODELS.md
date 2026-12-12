@@ -118,8 +118,8 @@ The local development instance has the `WDG IED` pack installed under
 `eclipse/Flan`. For another instance, copy
 `development_assets/demolition/ied_pack` into its `Flan` directory as `WDG IED`
 and run the updated mod on the client and server. The mod contains the supplied
-models and textures, inventory icons rendered from those models, and the
-supplied ringtone by frasse converted to mono Ogg Vorbis. Both items are
+models and textures, inventory icons rendered from those models, and centered
+stereo audio for the keypad and supplied ringtone by frasse. Both items are
 available in Gadgets.
 
 1. In a test world, give yourself `flansmod:wdg_ied` and `flansmod:wdg_nokia`.

@@ -36,6 +36,7 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.relauncher.Side;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.GameSettings;
@@ -376,25 +377,20 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
 
     private static void renderHeatBar(Minecraft mc, ItemStack gunStack, GunType gunType,
                                       int screenWidth, int screenHeight) {
-        int width = 54;
-        int left = screenWidth / 2 - width / 2;
-        int top = screenHeight / 2 + 13;
         float heatRatio = MathHelper.clamp_float(ItemGun.getHeat(gunStack) / gunType.maxHeat, 0F, 1F);
         int lockoutTicks = ItemGun.getOverheatTicks(gunStack);
         float displayRatio = lockoutTicks > 0
                 ? MathHelper.clamp_float(lockoutTicks / (float) gunType.overheatLockoutTicks, 0F, 1F)
                 : heatRatio;
-        int filled = Math.round((width - 2) * displayRatio);
         int fade = Math.round(220F * heatRatio);
         int color = lockoutTicks > 0 ? 0xA0FF3030
                 : 0xA0000000 | 0x00FF0000 | ((255 - fade) << 8) | (255 - fade);
 
-        Gui.drawRect(left, top, left + width, top + 4, 0x60000000);
-        Gui.drawRect(left + 1, top + 1, left + 1 + filled, top + 3, color);
+        int top = drawCenterBar(screenWidth, screenHeight, displayRatio, color);
 
         if (lockoutTicks > 0) {
             if (!ItemGun.hasActiveCoolingAttempted(gunStack)) {
-                int timingMarker = left + width / 2;
+                int timingMarker = screenWidth / 2;
                 Gui.drawRect(timingMarker, top - 1, timingMarker + 1, top + 5, 0xE0FFFFFF);
             }
             String label = String.format("OVERHEATED %.1fs", lockoutTicks / 20F);
@@ -402,6 +398,53 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
                     screenWidth / 2 - mc.fontRenderer.getStringWidth(label) / 2,
                     top + 6, 0xC0FF5555);
         }
+    }
+
+    private static int drawCenterBar(int screenWidth, int screenHeight, float progress, int color) {
+        int width = 54;
+        int left = screenWidth / 2 - width / 2;
+        int top = screenHeight / 2 + 13;
+        int filled = Math.round((width - 2) * progress);
+        Gui.drawRect(left, top, left + width, top + 4, 0x60000000);
+        Gui.drawRect(left + 1, top + 1, left + 1 + filled, top + 3, color);
+        return top;
+    }
+
+    private static void renderInjectorBars(Minecraft mc, int screenWidth, int screenHeight) {
+        if (mc.gameSettings.hideGUI) return;
+        PlayerData data = PlayerHandler.getPlayerData(mc.thePlayer);
+        float remaining = data.getInjectorCooldownRemaining();
+        float hold = ClientProxy.grenadeRenderer == null ? -1F : ClientProxy.grenadeRenderer.getInjectorHoldProgress(mc);
+        if (remaining <= 0F && hold < 0F) return;
+
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        try {
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            if (remaining > 0F) {
+                int bottom = screenHeight - 3;
+                int top = bottom - (int)Math.ceil(16F * remaining);
+                for (int slot = 0; slot < 9; slot++) {
+                    ItemStack stack = mc.thePlayer.inventory.getStackInSlot(slot);
+                    if (stack != null && stack.stackSize > 0 && stack.getItem() instanceof ItemGrenade
+                            && ((ItemGrenade) stack.getItem()).isInjector()) {
+                        int left = screenWidth / 2 - 88 + slot * 20;
+                        Gui.drawRect(left, top, left + 16, bottom, 0x7FFFFFFF);
+                    }
+                }
+            }
+            if (hold >= 0F) {
+                int pale = 255 - Math.round(220F * Math.max(0F, hold * 2F - 1F));
+                drawCenterBar(screenWidth, screenHeight, hold, 0xA0FF0000 | (pale << 8) | pale);
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
+    }
+
+    @SubscribeEvent
+    public void clearInjectorCooldownOnDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        Minecraft.getMinecraft().func_152344_a(() ->
+                PlayerHandler.clientSideData.values().forEach(PlayerData::clearInjectorCooldown));
     }
 
     private static final int DOOR_REPLY_TICKS = 40;
@@ -811,6 +854,7 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
         }
 
         if (event.type == ElementType.HOTBAR && mc.thePlayer != null) {
+            renderInjectorBars(mc, i, j);
             ItemStack heldStack = mc.thePlayer.inventory.getCurrentItem();
             if (heldStack != null && heldStack.getItem() instanceof ItemGun) {
                 GunType heldGunType = ((ItemGun) heldStack.getItem()).type;
@@ -1388,17 +1432,16 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
         SuppressionScreenEffect.render(Minecraft.getMinecraft(), event.partialTicks);
     }
 
-    @SubscribeEvent
-    public void renderGrenadeHands(net.minecraftforge.client.event.RenderHandEvent event) {
-        if (ClientProxy.grenadeRenderer != null
-                && ClientProxy.grenadeRenderer.renderThrowHands(Minecraft.getMinecraft()))
-            event.setCanceled(true);
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void stabilizeAdsHand(net.minecraftforge.client.event.RenderHandEvent event) {
         if (!ThermalScopeEffect.isRenderingScopedWorld() && !ThermalRenderApi.isHeatPass()) {
-            RenderGun.stabilizeAdsHand(Minecraft.getMinecraft());
+            Minecraft mc = Minecraft.getMinecraft();
+            if (ClientProxy.grenadeRenderer != null
+                    && ClientProxy.grenadeRenderer.renderLastInjectorDrop(mc, event.partialTicks, event.renderPass)) {
+                event.setCanceled(true);
+            } else {
+                RenderGun.stabilizeAdsHand(mc);
+            }
         }
     }
 

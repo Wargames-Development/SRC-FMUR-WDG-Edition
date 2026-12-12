@@ -1011,7 +1011,7 @@ public class RenderGun implements IItemRenderer {
                             GLTFAnimationController.playAnimation(effectiveReloadAnimationProgress, EnumAnimationPart.PUMP, gunType.tacticalReloadGLTFAnimation, "tacreload", false, gunType.modelScale, model.pumpHandlePoint);
                         } else GLTFAnimationController.playAnimation(effectiveReloadAnimationProgress, EnumAnimationPart.PUMP, gunType.gLTFAnimation, "reload", false, gunType.modelScale, model.pumpHandlePoint);
                     } else {
-                        GL11.glTranslatef(-(1 - Math.abs(animations.lastPumped + (animations.pumped - animations.lastPumped) * smoothing)) * model.pumpHandleDistance, 0F, 0F);
+                        model.applyPumpTransform(animations.lastPumped + (animations.pumped - animations.lastPumped) * smoothing);
                     }
                     model.renderPump(f);
                     if (gripAttachment == null && model.gripIsOnPump)

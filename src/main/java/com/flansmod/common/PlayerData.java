@@ -8,7 +8,8 @@ import com.flansmod.common.guns.item.ItemGun;
 import com.flansmod.common.guns.item.ItemGrenade;
 import com.flansmod.common.guns.raytracing.PlayerSnapshot;
 import com.flansmod.common.guns.type.GunType;
-import com.flansmod.common.guns.type.GrenadeType;
+import com.flansmod.common.guns.EnumFireMode;
+import com.flansmod.common.network.PacketPlaySound;
 import com.flansmod.common.network.PacketReload;
 import com.flansmod.common.network.PacketSelectOffHandGun;
 import com.flansmod.common.teams.PlayerClass;
@@ -16,6 +17,8 @@ import com.flansmod.common.teams.Team;
 import com.flansmod.common.vector.Vector3f;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -26,11 +29,16 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 public class PlayerData {
 	private static final String RELOAD_ID_TAG = "FMURReloadId";
+	private static final long INJECTOR_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(5);
+	private static final AttributeModifier GRENADE_PREP_SPEED = new AttributeModifier(
+			UUID.fromString("ea91600f-381c-47ba-af7c-e41edf04e02a"), "Grenade preparation", -0.25D, 2)
+			.setSaved(false);
 	/**
 	 * Their username
 	 */
@@ -66,6 +74,8 @@ public class PlayerData {
 	public float shootTimeRight, shootTimeLeft;
 	private ItemStack pendingGrenade;
 	private int grenadeReleaseTicks, grenadeSlot, grenadeDimension;
+	private boolean grenadeSlowed;
+	private long injectorCooldownUntil;
 	/** Stops player shooting immediately after swapping weapons */
 	public int shootClickDelay;
 	/** True if this player is shooting */
@@ -91,7 +101,8 @@ public class PlayerData {
     public int presentationShotRightAge=Integer.MIN_VALUE,presentationShotLeftAge=Integer.MIN_VALUE;
     public com.flansmod.common.playerlod.PlayerVisualPose presentationPose() {
         ReloadState right=reloadRight,left=reloadLeft;
-        boolean r=right!=null && isReloading(right,right.gunStack),l=left!=null && isReloading(left,left.gunStack);
+        boolean r=right!=null && right.rackPlayer==null && isReloading(right,right.gunStack);
+        boolean l=left!=null && left.rackPlayer==null && isReloading(left,left.gunStack);
         return new com.flansmod.common.playerlod.PlayerVisualPose(presentationShotRightAge,presentationShotLeftAge,
             r?right.totalTime:0,r?Math.max(0,right.timeLeft):0,r?Math.min(4096,right.shellsToLoad):0,
             l?left.totalTime:0,l?Math.max(0,left.timeLeft):0,l?Math.min(4096,left.shellsToLoad):0,
@@ -248,6 +259,19 @@ public class PlayerData {
 		((ItemGun) gun.getItem()).programAirburstRange(gun, player, isScoped);
 	}
 
+	public float getInjectorCooldownRemaining() {
+		if (injectorCooldownUntil == 0L) return 0F;
+		return Math.max(0F, (injectorCooldownUntil - System.nanoTime()) / (float) INJECTOR_COOLDOWN_NANOS);
+	}
+
+	public void startInjectorCooldown() {
+		injectorCooldownUntil = System.nanoTime() + INJECTOR_COOLDOWN_NANOS;
+	}
+
+	public void clearInjectorCooldown() {
+		injectorCooldownUntil = 0L;
+	}
+
 	public void startGrenadeThrow(EntityPlayer player, ItemStack stack) {
 		if (player.worldObj.isRemote || pendingGrenade != null) return;
 		// Vanilla copies the held stack after processing a use-item packet.
@@ -263,25 +287,39 @@ public class PlayerData {
 		if (!player.isEntityAlive() || player.ridingEntity != null || player.dimension != grenadeDimension
 				|| player.inventory.currentItem != grenadeSlot || !ItemStack.areItemStacksEqual(player.getHeldItem(), pendingGrenade)
 				|| pendingGrenade.stackSize <= 0 || !(pendingGrenade.getItem() instanceof ItemGrenade)) {
-			pendingGrenade = null;
+			clearGrenadeThrow(player);
 			return;
 		}
 		grenadeReleaseTicks--;
-		// Broadcast once from the server, at the free hand's preparation gesture.
-		if (grenadeReleaseTicks == ItemGrenade.THROW_RELEASE_TICKS - ItemGrenade.THROW_PIN_PULL_TICKS) {
-			GrenadeType preparing = ((ItemGrenade) pendingGrenade.getItem()).type;
-			if (!"c4cn".equals(preparing.shortName))
-				player.worldObj.playSoundAtEntity(player, preparing.isMolotov() ? "fire.ignite" : "flansmod:grenade_pinpull", 1F, 1F);
+		ItemGrenade item = (ItemGrenade) pendingGrenade.getItem();
+		int elapsed = item.getThrowReleaseTicks() - grenadeReleaseTicks;
+		if (elapsed == ItemGrenade.THROW_PIN_PULL_TICKS) {
+			if (item.pullsPin()) {
+				player.getEntityAttribute(SharedMonsterAttributes.movementSpeed).applyModifier(GRENADE_PREP_SPEED);
+				grenadeSlowed = true;
+				player.worldObj.playSoundAtEntity(player, "flansmod:grenade_pinpull", 1F, 1F);
+			} else if (item.type.isMolotov()) {
+				player.worldObj.playSoundAtEntity(player, "fire.ignite", 1F, 1F);
+			}
 		}
 		if (grenadeReleaseTicks > 0) return;
 		ItemStack stack = player.getHeldItem();
-		pendingGrenade = null;
-		ItemGrenade item = (ItemGrenade) stack.getItem();
+		clearGrenadeThrow(player);
 		if (item.type.canThrow) {
 			item.releaseThrow(stack, player.worldObj, player, this);
-			player.worldObj.playSoundAtEntity(player, "flansmod:grenade_throw", 1F, 1F);
+			if (!item.isSupply()) {
+				player.worldObj.playSoundAtEntity(player, "flansmod:grenade_throw", 1F, 1F);
+			}
 			if (stack.stackSize <= 0) player.inventory.setInventorySlotContents(grenadeSlot, null);
 			player.inventory.markDirty();
+		}
+	}
+
+	void clearGrenadeThrow(EntityPlayer player) {
+		pendingGrenade = null;
+		if (grenadeSlowed) {
+			player.getEntityAttribute(SharedMonsterAttributes.movementSpeed).removeModifier(GRENADE_PREP_SPEED);
+			grenadeSlowed = false;
 		}
 	}
 
@@ -350,6 +388,17 @@ public class PlayerData {
 		}
 
 		reloadState.timeLeft--;
+		if (reloadState.rackPlayer != null) {
+			int slot = left ? offHandGunSlot - 1 : player.inventory.currentItem;
+			if (player != reloadState.rackPlayer || player.dimension != reloadState.rackDimension
+					|| slot != reloadState.rackSlot || player.ridingEntity != null) {
+				cancelReload(player, reloadState, gunStack, left);
+				return;
+			}
+			if (reloadState.timeLeft <= 0F)
+				finishReloadRack(reloadState.rackPlayer, gunStack, slot, reloadState, left);
+			return;
+		}
 		if (!player.worldObj.isRemote && reloadState.shellsToLoad > 0) {
 			ItemGun gunItem = (ItemGun) gunStack.getItem();
 			int completed = (int) ((reloadState.totalTime - Math.max(0F, reloadState.timeLeft))
@@ -380,12 +429,52 @@ public class PlayerData {
 			syncReloadCancellation(player, left);
 	}
 
-	public synchronized boolean cancelSingleReload(EntityPlayer player, ItemStack gunStack, boolean left) {
+	public synchronized boolean startReloadRack(EntityPlayerMP player, ItemStack gunStack, boolean left) {
 		ReloadState reloadState = getReloadState(left);
 		if (reloadState == null || reloadState.shellsToLoad == 0 || !isReloading(reloadState, gunStack))
 			return false;
-		cancelReload(player, reloadState, gunStack, left);
+		if (reloadState.rackPlayer != null)
+			return true;
+		GunType type = ((ItemGun) gunStack.getItem()).type;
+		reloadState.rackPlayer = player;
+		reloadState.rackSlot = left ? offHandGunSlot - 1 : player.inventory.currentItem;
+		reloadState.rackDimension = player.dimension;
+		reloadState.timeLeft = Math.max(PacketReload.INTERRUPTED_RACK_TICKS, left ? shootTimeLeft : shootTimeRight);
+		PacketReload packet = new PacketReload(left, 0, -PacketReload.INTERRUPTED_RACK_TICKS,
+				true, false, false, reloadState.rackSlot, type.shortName, false, player.getEntityId());
+		broadcastReload(player, packet);
+		PacketPlaySound.sendSoundPacket(player.posX, player.posY, player.posZ, type.reloadSoundRange,
+				player.dimension, type.actionSound == null ? "bolt_shotgun" : type.actionSound, false);
 		return true;
+	}
+
+	private void finishReloadRack(EntityPlayerMP player, ItemStack gunStack, int slot, ReloadState reloadState,
+			boolean left) {
+		clearReload(reloadState, gunStack, left);
+		ItemGun gun = (ItemGun) gunStack.getItem();
+		GunType type = gun.type;
+		if (gun.hasLoadedRound(gunStack, type)) {
+			if (type.getFireMode(gunStack) == EnumFireMode.BURST) {
+				if (left)
+					burstRoundsRemainingLeft = type.getNumBurstRounds(gunStack);
+				else
+					burstRoundsRemainingRight = type.getNumBurstRounds(gunStack);
+			}
+			// The shot is delayed. Use the player's current server look and position at release.
+			hasShotAim = hasShotContext = false;
+			player.inventory.setInventorySlotContents(slot,
+					gun.tryToShoot(gunStack, type, player.worldObj, player, left, () -> reloadState.rackFired = true));
+		}
+		if (!reloadState.rackFired) {
+			if (left)
+				burstRoundsRemainingLeft = 0;
+			else
+				burstRoundsRemainingRight = 0;
+			syncReloadCancellation(player, left);
+		} else {
+			FlansMod.getPacketHandler().sendTo(new PacketReload(left, PacketReload.INTERRUPTED_RACK_SHOT, 0,
+					true, false, false, slot, type.shortName, false, player.getEntityId()), player);
+		}
 	}
 
 	private ReloadState getReloadState(boolean left) {
@@ -434,7 +523,7 @@ public class PlayerData {
 
 	/** Clear transient weapon state before a server-side loadout replacement. */
 	public synchronized void resetWeaponState(EntityPlayer player) {
-		pendingGrenade = null;
+		clearGrenadeThrow(player);
 		pendingAirburstSlot.set(-1);
 		pendingReloads.set(0, null);
 		pendingReloads.set(1, null);
@@ -463,6 +552,10 @@ public class PlayerData {
 	private void syncReloadCancellation(EntityPlayer player, boolean left) {
 		PacketReload packet = new PacketReload(left, 0, 0, false, false, false, -1, "", false,
 				player.getEntityId());
+		broadcastReload(player, packet);
+	}
+
+	private void broadcastReload(EntityPlayer player, PacketReload packet) {
 		FlansMod.getPacketHandler().sendToAllAround(packet, player.posX, player.posY, player.posZ,
 				PacketReload.ANIMATION_SYNC_RANGE, player.dimension);
 	}
@@ -478,6 +571,9 @@ public class PlayerData {
 		private final boolean secondaryFire;
 		private int shellsLoaded;
 		private volatile float timeLeft;
+		private volatile EntityPlayerMP rackPlayer;
+		private boolean rackFired;
+		private int rackSlot, rackDimension;
 
 		private ReloadState(ItemStack gunStack, String reloadId, float timeLeft, boolean forceReload,
 				boolean combineAmmo, boolean ammoToUpperInventory, int reloadCount) {
@@ -513,8 +609,8 @@ public class PlayerData {
 		playerClass = newPlayerClass = null;
 	}
 
-	public void playerKilled() {
-		pendingGrenade = null;
+	public void playerKilled(EntityPlayer player) {
+		clearGrenadeThrow(player);
 		mountingGun = null;
 		stopShooting();
 		snapshots = new PlayerSnapshot[FlansMod.numPlayerSnapshots];

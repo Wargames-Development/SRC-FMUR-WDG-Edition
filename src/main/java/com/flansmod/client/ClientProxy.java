@@ -94,9 +94,14 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
-    public void onNokiaRinging(EntityPlayer player, ItemStack stack) {
+    public void onNokiaDialTick(EntityPlayer player, ItemStack stack, int elapsed) {
         if (player == Minecraft.getMinecraft().thePlayer)
-            RenderNokia.playRingtone(player, stack);
+            RenderNokia.playDialSound(player, stack, elapsed);
+    }
+
+    @Override
+    public void onInjectorContact(EntityPlayer player, ItemStack stack) {
+        if (grenadeRenderer != null) grenadeRenderer.onInjectorContact(player, stack);
     }
 
     @Override

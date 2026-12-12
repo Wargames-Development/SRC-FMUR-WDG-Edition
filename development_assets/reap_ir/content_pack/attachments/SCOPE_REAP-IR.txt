@@ -1,0 +1,18 @@
+Name REAP-IR Thermal Scope
+ShortName reap_ir
+Icon reap_ir
+Description 4x to 8x variable magnification_Hold the scope magnification key (default Z) and scroll_Toggle FLIR (default H) while aiming
+AttachmentType sights
+Model BFMCpack.ReapIR
+ModelScale 1.0
+Texture REAP-IR
+ZoomLevel 1
+FOVZoomLevel 1
+Magnification 4
+Magnification2 8
+ZoomOverlay None
+HasThermalVision true
+ThermalResolution 640 480
+ThermalPalette WHITE_HOT
+PictureInPicture -3.16 1.5075 0.0 0.61
+PictureInPictureReticle PIP/reap-ir-green

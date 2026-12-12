@@ -1539,9 +1539,11 @@
       "InventoryCategory": "Gadgets"
     },
     "epipen": {
+      "Name": "SJ6 Injector",
       "InventoryCategory": "Gadgets"
     },
     "epipen2": {
+      "CreateItem": "false",
       "InventoryCategory": "Gadgets"
     },
     "m116a1": {
@@ -1593,6 +1595,7 @@
       "InventoryCategory": "Gadgets"
     },
     "adrenaline": {
+      "CreateItem": "false",
       "InventoryCategory": "Gadgets"
     },
     "painkiller": {

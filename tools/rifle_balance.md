@@ -1,33 +1,36 @@
 # Rifle balance
 
-The local BFMC Gun Pack now balances 8 bolt actions and 13 DMRs against a
-20-HP player wearing full TaP-Escalation combat armor: helmet (20%), uniform
-(30%), vest (5%), and cosmetic footwear (0%). Reduction totals 55%.
+The BFMC Gun Pack uses the following base damage in HP. Armored shot counts
+assume an unobstructed hit on a 20-HP player with 55% bullet resistance. The
+reference TaP-Escalation loadout uses the CG634 Helmet (CADPAT MT), Canadian
+CADPAT M65 Uniform, Personal Body Armor (CADPAT MT), and Eye Pros.
 
-| Rifle | Base damage | Armored body | Armored head | Armored Altyn head |
+| Rifle or DMR caliber | Base damage | Torso shots | Headshots | Altyn headshots |
 | --- | ---: | ---: | ---: | ---: |
-| Bolt action | 26 | 11.7 | 23.4 | 11.7 |
-| DMR | 12.5 | 5.625 | 11.25 | 11.25 |
+| 9×39 (VSS) | 11.5 | 4 | 2 | 2 |
+| 5.8×42 (QBU-88) | 12 | 4 | 2 | 2 |
+| 7.62×39 (SKS) | 12.5 | 4 | 2 | 2 |
+| 7.62×51 | 14 | 4 | 2 | 2 |
+| 7.62×54R and 12.7×42 (.50 Beowulf) | 15 | 3 | 2 | 2 |
+| .338 Magnum with seven rounds (FD338) | 18 | 3 | 2 | 2 |
+| Bolt actions and DMRs below seven rounds (SVCh .338) | 26 | 2 | 1 | 2 |
 
-These give one bolt-action headshot except against an Altyn, and two DMR
-headshots or four torso hits. The .338 seven-round magazine retains its 10%
-falloff past 100 blocks; these thresholds still hold there. Limb modifiers,
-attachments, enchantments, absorption, regeneration and penetration through
-cover can change the result. Bolt-action base/body damage also increases.
+The DMR cutoff uses the largest compatible magazine's `RoundsPerItem`. The
+five-round SVCh .338 matches the L115A3 damage profile and cycles at 150 RPM.
+The seven-round FD338 runs at 200 RPM. The imported SVD takes both five- and
+ten-round magazines and uses its 7.62×54R damage with either size. Standard
+and tracer .338 magazines all retain 90% damage beyond 100 blocks. The
+armored shot counts in the table also hold after that reduction.
+
+The VSS fires semi-automatic only at the SVDM's 400 RPM. The SKS, AVT-40, SVU-A
+and .50 Beowulf cycle at 300 RPM. The AVT-40 and SVU-A keep their selectable
+fire modes.
 
 ## Files and application
 
-- `GunType.java` reads optional `PlayerHeadshotMultiplier` (0 = use ammunition)
-  and `AltynHeadshotMultiplier` (default 1). Invalid negative/nonfinite values
-  are rejected through the existing definition error handler.
-- `PlayerHitbox.java` applies these settings only to player head hits using
-  the fired weapon and equipped helmet. Existing armor reduction still applies.
-- `balance_rifles.ps1` updates only an explicit selection of 21 gun definitions.
-- `test_rifle_balance.ps1` checks definitions, armor assumptions, compatible
-  ammunition and range thresholds against the actual local pack.
-
 The content packs under `eclipse/Flan` are ignored by Git and are not bundled
-in the mod JAR. The balance script preserves a reproducible copy of the edits:
+in the mod JAR. The balance script manages 23 rifles and five .338 magazine
+definitions in the extracted pack.
 
 ```powershell
 ./tools/balance_rifles.ps1
@@ -37,28 +40,23 @@ in the mod JAR. The balance script preserves a reproducible copy of the edits:
 ./tools/balance_rifles.ps1 -PackRoot 'C:/path/to/BFMC Gun Pack'
 ```
 
-Use the updated mod and balanced content pack together on client and server.
-No existing packet IDs, NBT keys, registry identifiers or save formats change.
-Packs omitting the new fields preserve their previous behavior. All .50-caliber
-weapons (including Beowulf), QBU-10, VKS, M82A3, NTW-20, Alligator, ammunition,
-armor and other guns remain unchanged.
+Apply the script to the client and server copies of BFMC Gun Pack, then
+restart both. The definitions use the mod's existing headshot, armor and
+range damage settings.
 
 ## Verification
 
-`gradlew.bat compileJava` passed. `test_rifle_balance.ps1` passed 85 available
-gun/ammunition/range cases. Reapplying the balance script changed zero files.
-File hashes confirmed the initial edit touched only the 21 selected guns.
-Review found no new client imports, networking changes or persistent state.
+On a dedicated server, check the VSS tooltip against the SVDM. Hold the trigger
+and try the fire-mode key on a VSS that was previously set to full auto. Expect
+one shot per press and a semi-auto tooltip. Verify the rates with bare rifles.
 
-In-game testing remains manual: restart with the updated mod and packs, disable
-natural regeneration, and use a full-health survival target with unenchanted
-TAP combat armor and no potion effects. Use guns without damage attachments.
-Check a bolt headshot kills; replace the helmet with an Altyn and confirm the
-first headshot leaves the target alive. Reset health between trials. Check DMR
-headshots kill on hit 2 and torso shots on hit 4. Repeat with tracer magazines
-and the SR338/L115 seven-round magazines on both sides of 100 blocks. Allow
-hurt immunity to expire between shots. Repeat on a dedicated server and spot
-check the excluded heavy rifles against their prior behavior.
+Disable natural regeneration and use a full-health survival target with
+unenchanted TaP combat armor and no potion effects. Remove damage attachments
+and allow hurt immunity to expire between hits. Compare the five-round SVCh,
+seven-round FD338 and bolt-action L115A3 with regular and tracer magazines on
+both sides of 100 blocks. Check the head and torso thresholds in the table and
+repeat headshots with an Altyn. Try both magazine sizes on the imported SVD
+and expect the same hit counts.
 
 Pre-existing limitation: M40A5 references `762x51flash5rdmag`, which has no local
 ammunition definition. This unavailable magazine is reported and skipped by

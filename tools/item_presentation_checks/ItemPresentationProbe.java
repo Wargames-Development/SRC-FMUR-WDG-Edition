@@ -50,7 +50,14 @@ public final class ItemPresentationProbe {
                 require(type.item.getCreativeTab() == null, "Hidden item still in creative: " + type.shortName);
             }
         }
-        require(disabled == 34, "Expected defibrillator plus 33 unused ammo definitions, got " + disabled);
+        require(disabled == 36, "Expected 33 unused ammo definitions and three disabled medical items, got " + disabled);
+        require(GameRegistry.findItem("flansmod", "epipen2") == null
+                        && GameRegistry.findItem("flansmod", "adrenaline") == null,
+                "Retired injectors still registered");
+        Item sj6 = GameRegistry.findItem("flansmod", "epipen");
+        require(sj6 instanceof ItemGrenade && ((ItemGrenade) sj6).isInjector()
+                        && "SJ6 Injector".equals(((ItemGrenade) sj6).type.name),
+                "SJ6 Injector lost its existing item ID or animation");
         require(FlansMod.flag.getCreativeTab() == null && FlansMod.spawner.getCreativeTabToDisplayOn() == null
                 && FlansMod.soldierSpawner.getCreativeTab() == null && FlansMod.corpseSpawner.getCreativeTab() == null,
                 "Administrative items still in creative");
