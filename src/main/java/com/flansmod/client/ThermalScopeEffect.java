@@ -138,7 +138,10 @@ public final class ThermalScopeEffect {
     /** Record the real world camera before GUI projection; acquisition runs after pack finalization. */
     public static void captureHeatMask(float partialTicks) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!renderingScopedWorld && isActive(mc) && mc.theWorld != null && mc.renderViewEntity != null)
+        if (renderingScopedWorld || mc.theWorld == null) return;
+        // RenderTick START can see a temporary camera before the vehicle installs its actual view.
+        synchronizeThermalSensor(mc);
+        if (isActive(mc) && mc.renderViewEntity != null)
             CameraRenderManager.INSTANCE.capture(partialTicks);
     }
 
@@ -175,6 +178,8 @@ public final class ThermalScopeEffect {
             CameraView view = CameraRenderManager.INSTANCE.currentView();
             GL11.glMatrixMode(GL11.GL_PROJECTION); GL11.glLoadMatrix(view.projection);
             GL11.glMatrixMode(GL11.GL_MODELVIEW); GL11.glLoadMatrix(view.modelView);
+            if (!thermal && isColorPictureInPictureDisplay()) AttachmentLightRenderer.renderScope(view);
+            if (!thermal || isModelLensDisplay()) WGCoreScopeCompat.renderBorders(mc.theWorld, view);
             if (thermal) {
                 mc.mcProfiler.endStartSection("depth");
                 if (!CAMERA.prepareDepth(frame.framebufferObject, width, height)) return;
@@ -186,8 +191,6 @@ public final class ThermalScopeEffect {
                 mc.mcProfiler.endStartSection("resolve");
                 sceneCaptured = CAMERA.captureColor(frame.framebufferObject, width, height);
             } else {
-                if (isColorPictureInPictureDisplay()) AttachmentLightRenderer.renderScope(view);
-                WGCoreScopeCompat.renderBorders(view);
                 WGMapScopeCompat.renderWaypoints(partialTicks);
                 if (!mc.gameSettings.hideGUI)
                     MCHeliScopeMarkerCompat.renderCameraMarkers(mc, width, height);
@@ -236,6 +239,10 @@ public final class ThermalScopeEffect {
                 drawFullscreenQuad(scaled.getScaledWidth(), scaled.getScaledHeight());
             } finally { if (shaders) GL20.glUseProgram(program); GL11.glPopAttrib(); }
         }
+    }
+
+    static void render(Minecraft mc, float partialTicks, boolean vehicleOverlay) {
+        if (isVehicleDisplay() == vehicleOverlay) render(mc, partialTicks);
     }
 
     static boolean replacesPrimaryScene(Minecraft mc) {
@@ -447,7 +454,7 @@ public final class ThermalScopeEffect {
     }
 
     private static boolean tryBeginThermalSample() {
-        synchronizeThermalSensor(Minecraft.getMinecraft());
+        if (!CameraRenderManager.INSTANCE.hasCapture()) return false;
         ThermalProfile profile = activeProfile();
         if (profile == null) return false;
         // Throttle acquisition, while the cached lens follows the weapon every frame.
@@ -470,7 +477,10 @@ public final class ThermalScopeEffect {
 
     private static boolean isActive(Minecraft mc) {
         if (mc.thePlayer == null) return false;
-        if (mc.currentScreen != null) return mc.currentScreen instanceof GuiChat && isVehicleDisplay();
+        if (mc.currentScreen != null) {
+            return (mc.currentScreen instanceof GuiChat || mc.currentScreen instanceof net.minecraft.client.gui.GuiIngameMenu)
+                    && isVehicleDisplay();
+        }
         return isVehicleDisplay() || FlansModClient.zoomProgress > 0.9F
                 && (hasScopeThermalVision() || usesModelScopeLens(FlansModClient.currentScope));
     }
@@ -582,9 +592,10 @@ public final class ThermalScopeEffect {
     public static void beginModelLensFrame() {
         postCompositeLensGeometryValid = false;
         AttachmentLightRenderer.beginFrame();
-        CameraRenderManager.INSTANCE.beginFrame(Minecraft.getMinecraft());
-        synchronizeThermalSensor(Minecraft.getMinecraft());
-        if(!isActive(Minecraft.getMinecraft())) cameraWaitingSince=Long.MIN_VALUE;
+        Minecraft mc = Minecraft.getMinecraft();
+        CameraRenderManager.INSTANCE.beginFrame(mc);
+        SENSOR_CLOCK.setWorld(mc.theWorld);
+        if (!isActive(mc)) cameraWaitingSince = Long.MIN_VALUE;
     }
 
     static void invalidateCameraResources() {

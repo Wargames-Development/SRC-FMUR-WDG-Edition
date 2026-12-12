@@ -84,6 +84,8 @@ public final class CameraRenderManager implements IResourceManagerReloadListener
 
     CameraView currentView() { return secondary; }
 
+    boolean hasCapture() { return captured; }
+
     Framebuffer render(Minecraft mc, int width, int height, float magnification, boolean thermal, boolean modelLens, boolean vehicle) {
         return render(mc, width, height, magnification, thermal, modelLens, vehicle, false);
     }
