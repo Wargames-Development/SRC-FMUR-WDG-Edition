@@ -178,6 +178,8 @@ public final class ThermalScopeEffect {
             CameraView view = CameraRenderManager.INSTANCE.currentView();
             GL11.glMatrixMode(GL11.GL_PROJECTION); GL11.glLoadMatrix(view.projection);
             GL11.glMatrixMode(GL11.GL_MODELVIEW); GL11.glLoadMatrix(view.modelView);
+            if (!thermal && isColorPictureInPictureDisplay()) AttachmentLightRenderer.renderScope(view);
+            if (!thermal || isModelLensDisplay()) WGCoreScopeCompat.renderBorders(mc.theWorld, view);
             if (thermal) {
                 mc.mcProfiler.endStartSection("depth");
                 if (!CAMERA.prepareDepth(frame.framebufferObject, width, height)) return;
@@ -189,8 +191,6 @@ public final class ThermalScopeEffect {
                 mc.mcProfiler.endStartSection("resolve");
                 sceneCaptured = CAMERA.captureColor(frame.framebufferObject, width, height);
             } else {
-                if (isColorPictureInPictureDisplay()) AttachmentLightRenderer.renderScope(view);
-                WGCoreScopeCompat.renderBorders(view);
                 WGMapScopeCompat.renderWaypoints(partialTicks);
                 if (!mc.gameSettings.hideGUI)
                     MCHeliScopeMarkerCompat.renderCameraMarkers(mc, width, height);
