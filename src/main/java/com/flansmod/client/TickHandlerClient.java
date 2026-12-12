@@ -595,6 +595,14 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST, receiveCanceled = true)
+    public void renderVehicleThermal(RenderGameOverlayEvent.Pre event) {
+        if (event.type == ElementType.ALL) {
+            // The vehicle sensor is the scene behind the HUD, even if HELMET is skipped.
+            ThermalScopeEffect.render(Minecraft.getMinecraft(), event.partialTicks, true);
+        }
+    }
+
     private void renderHud(RenderGameOverlayEvent event, Minecraft mc) {
         int i = event.resolution.getScaledWidth();
         int j = event.resolution.getScaledHeight();
@@ -603,7 +611,7 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
 
         //TODO
         if (event.type == ElementType.HELMET) {
-            ThermalScopeEffect.render(mc, event.partialTicks);
+            ThermalScopeEffect.render(mc, event.partialTicks, false);
             //Scopes and helmet overlays
             String overlayTexture = null;
             if (FlansModClient.currentScope != null && FlansModClient.currentScope.hasZoomOverlay()
