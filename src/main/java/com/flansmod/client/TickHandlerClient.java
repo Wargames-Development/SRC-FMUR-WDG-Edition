@@ -172,6 +172,13 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
     public TickHandlerClient() {
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
+        if (Loader.isModLoaded("angelica")) {
+            try {
+                com.flansmod.client.compat.AngelicaZoomGuard.register();
+            } catch (LinkageError | RuntimeException incompatible) {
+                FlansMod.logger.warn("Angelica zoom controls unavailable", incompatible);
+            }
+        }
     }
 
     private void registerOverlayReloadListener(Minecraft mc) {
