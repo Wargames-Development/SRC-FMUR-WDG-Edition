@@ -20,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
@@ -47,13 +48,13 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 
 	public int getThrowAnimationTicks() {
 		if (isInjector()) return INJECTOR_DROP_TICKS + INJECTOR_RECOVERY_TICKS;
-		if (isSupply()) return 16;
+		if (usesSupplyPose()) return 16;
 		return usesChargeThrow() ? 12 : THROW_ANIMATION_TICKS;
 	}
 
 	public int getThrowReleaseTicks() {
 		if (isInjector()) return INJECTOR_DROP_TICKS;
-		if (isSupply()) return 10;
+		if (usesSupplyPose()) return 10;
 		return usesChargeThrow() ? 4 : THROW_RELEASE_TICKS;
 	}
 
@@ -65,8 +66,22 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 		return type.isAmmoBag || type.isMedicBag;
 	}
 
+	public boolean usesSupplyPose() {
+		return isSupply() || type.isDecoy;
+	}
+
+	public boolean isThrowingAxe() {
+		return "combataxe".equals(type.shortName);
+	}
+
+	public boolean usesDeviceThrow() {
+		return type.motionSensor || type.isActiveDefence || type.isAdvancedActiveDefence
+				|| "sensorgrenade".equals(type.shortName) || "bouncymine".equals(type.shortName);
+	}
+
 	public boolean pullsPin() {
-		return !isInjector() && !isSupply() && !usesChargeThrow() && !type.isMolotov();
+		return !isInjector() && !usesSupplyPose() && !usesChargeThrow() && !type.isMolotov()
+				&& !isThrowingAxe() && !usesDeviceThrow();
 	}
 
 	public boolean usesChargeThrow() {
@@ -79,6 +94,19 @@ public class ItemGrenade extends ItemShootable implements IFlanItem
 		type = t;
 		type.item = this;
 		setCreativeTab(FlansMod.tabFlanGadgets);
+	}
+
+	@Override
+	public void onUpdate(ItemStack stack, World world, Entity holder, int slot, boolean selected) {
+		// Forge 1.7.10 cannot remap two saved numeric IDs onto the same registered item.
+		// Convert the hidden legacy stack in place to preserve its count and NBT.
+		if (!world.isRemote && holder instanceof EntityPlayer && type.hideFromCreative && "tanklaser".equals(type.shortName)) {
+			GrenadeType flashbang = GrenadeType.getGrenade("m84");
+			if (flashbang != null && flashbang.item != null) {
+				stack.func_150996_a(flashbang.item);
+				((EntityPlayer) holder).inventory.markDirty();
+			}
+		}
 	}
 
 	@SuppressWarnings("unchecked")

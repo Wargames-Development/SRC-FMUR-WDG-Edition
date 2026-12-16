@@ -84,7 +84,7 @@ public class FlansModExplosion extends Explosion
         this.terrainImpact = terrainImpact;
         canceled = net.minecraftforge.event.ForgeEventFactory.onExplosionStart(worldObj, this);
         if (canceled) return;
-        if (!w.isRemote) {
+        if (!w.isRemote && MCHeliExplosionBridge.handlesBlast(explosionRadius, p)) {
             float blastSize = demolitionTerrain == DemolitionTerrainExplosion.Profile.M112
                     ? explosionRadius / M112_RADIUS_SCALE : explosionRadius;
             // MCHeli's terrain damage is quadratic in sizeBlock. Preserve the power multiplier.

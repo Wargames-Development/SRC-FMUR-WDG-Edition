@@ -1,6 +1,7 @@
 package com.flansmod.common.guns;
 
 import com.flansmod.common.FlansMod;
+import com.flansmod.common.wgc.Integrations;
 import cpw.mods.fml.common.Loader;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
@@ -70,8 +71,11 @@ final class MCHeliExplosionBridge {
         return INSTANCE != null;
     }
 
-    static boolean handlesBlast(float radius) {
-        return radius > 0.1F && isAvailable();
+    static boolean handlesBlast(float radius, Entity owner) {
+        // MCHeli uses vanilla blast damage. WGCore needs FMUR's attributed player
+        // combat path, so select one complete explosion before dispatching effects.
+        return radius > 0.1F && !(owner instanceof EntityPlayer && Integrations.isWGCoreIntegrationEnabled())
+                && isAvailable();
     }
 
     static boolean explode(World world, Entity source, EntityPlayer owner, double x, double y, double z,

@@ -34,7 +34,9 @@ import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.FMLModContainer;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.MetadataCollection;
+import cpw.mods.fml.common.Optional;
 import cpw.mods.fml.common.discovery.ContainerType;
 import cpw.mods.fml.common.discovery.ModCandidate;
 import net.minecraft.block.Block;
@@ -152,6 +154,16 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void onLoadComplete() {
         ScopeRenderCompatibility.prewarm();
+        if (Loader.isModLoaded("NotEnoughItems"))
+            hideRetiredFlashbang();
+    }
+
+    @Optional.Method(modid = "NotEnoughItems")
+    private void hideRetiredFlashbang() {
+        // NEI enumerates the item registry independently of the creative tabs.
+        GrenadeType legacy = GrenadeType.getGrenade("tanklaser");
+        if (legacy != null && legacy.hideFromCreative && legacy.item != null)
+            codechicken.nei.api.API.hideItem(new ItemStack(legacy.item));
     }
 
     /**

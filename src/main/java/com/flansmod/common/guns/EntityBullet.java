@@ -2532,7 +2532,7 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
             return;
         detonated = true;
 
-        boolean nativeBlast = MCHeliExplosionBridge.handlesBlast(type.explosionRadius);
+        boolean nativeBlast = MCHeliExplosionBridge.handlesBlast(type.explosionRadius, owner);
         if (!worldObj.isRemote && !nativeBlast)
             PacketPlaySound.sendSoundPacket(posX, posY, posZ, FlansMod.soundRange, dimension, type.detonateSound, true);
 

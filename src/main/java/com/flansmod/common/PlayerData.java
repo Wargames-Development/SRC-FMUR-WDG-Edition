@@ -307,7 +307,7 @@ public class PlayerData {
 		clearGrenadeThrow(player);
 		if (item.type.canThrow) {
 			item.releaseThrow(stack, player.worldObj, player, this);
-			if (!item.isSupply()) {
+			if (!item.usesSupplyPose()) {
 				player.worldObj.playSoundAtEntity(player, "flansmod:grenade_throw", 1F, 1F);
 			}
 			if (stack.stackSize <= 0) player.inventory.setInventorySlotContents(grenadeSlot, null);

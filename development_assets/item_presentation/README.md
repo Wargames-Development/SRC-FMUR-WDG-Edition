@@ -1,20 +1,32 @@
 # Item names, descriptions and inventory art
 
-Apply after other gun/armor installers:
+Run the merge after installing the base packs. It copies the WDG IED, REAP-IR
+and M4A1 laser content into BFMC and syncs the orange `§6[Legendary]` names
+from the mod's English language file. Existing unpacked add-ons take priority
+over development assets and move to `bfmc-merge-backup` beside `Flan`.
+Keep only the merged copies active on the client and server.
+
+```powershell
+python tools/merge_bfmc_packs.py
+python tools/merge_bfmc_packs.py --check
+```
+
+To refresh the full presentation catalog after other gun/armor installers, run
 
 ```powershell
 python tools/install_item_presentation.py
 python tools/install_item_presentation.py --check
 ```
 
-`--pack-root PATH` selects an unpacked Flan directory containing the existing
-BFMC Gun Pack, M4A1 Lasers and TaP-Escalation packs. The active development
+Both tools accept `--pack-root PATH` for an unpacked Flan directory containing
+BFMC Gun Pack and TaP-Escalation. The active development
 packs in `eclipse/Flan` are ignored by Git; this directory preserves the reviewed
 presentation changes. Re-run this installer after importing content, because
 older installers can restore their original names and rendered icons.
 
-`catalog.json` contains 170 gun-folder names/descriptions, 72 attachment
-names/descriptions, and explicit icon assignments. Manufacturers are given for
+`catalog.json` contains 170 gun-folder names/descriptions, 73 attachment
+names, and explicit icon assignments. REAP-IR retains its authored variable-zoom
+instructions. Manufacturers are given for
 146 identifiable firearms; test items, tools, generic melee items, fictional
 laser weapons and the unidentified custom KS-20G are labeled honestly instead
 of inventing manufacturers. Existing ammunition and weapon behavior determine
@@ -114,6 +126,14 @@ The audit includes handheld and mounted guns, vehicle/AA ammunition, and
 secondary attachment ammo. The two Frag utility items are deliberately hidden
 rather than unregistered. The installer rejects a disabled ammo item if a weapon
 starts referencing it later, so new content cannot silently lose ammunition.
+
+The duplicate M84 (`tanklaser`) is hidden. Forge 1.7.10 requires both numeric
+IDs to load saves that already contain both registrations. The server converts
+legacy stacks in player inventories to `m84`, now displayed as M84 Flashbang.
+
+Only the explosive .50 BMG, NTW-20 and Snipex magazines have Legendary names.
+Standard rounds, tracers and all five 30mm SSRS loads keep plain names.
+Compatible gun lists omit the gun's rarity.
 
 `InventoryCategory Ammo` handles rounds defined as grenades (including 40mm);
 `InventoryCategory Gadgets` routes other utility definitions. Both item-loading

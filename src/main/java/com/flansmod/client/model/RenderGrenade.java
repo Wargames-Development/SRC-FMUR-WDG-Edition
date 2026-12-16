@@ -345,6 +345,38 @@ public class RenderGrenade extends Render implements IItemRenderer {
         if (cap) injectorModel.renderPart("cap");
     }
 
+    private static void renderAxePose(EntityPlayer player, ItemGrenade item, float progress) {
+        float windup = smooth(progress / 0.37F);
+        float swing = smooth((progress - 0.37F) / 0.21F);
+        float recover = smooth((progress - 0.58F) / 0.42F);
+        float x = 0.32F + 0.16F * windup - 0.35F * swing + 0.19F * recover;
+        float y = -0.36F + 0.67F * windup - 0.58F * swing - 0.09F * recover;
+        float z = -0.95F + 0.31F * windup - 0.79F * swing + 0.48F * recover;
+        float pitch = 52F * windup - 97F * swing + 45F * recover;
+        FirstPersonHands.render(player, true, x, y, z, -55F + pitch, 15F - 20F * (swing - recover));
+        if (progress < item.getThrowReleaseTicks() / (float) item.getThrowAnimationTicks())
+            renderUtilityModel(item, x, y + 0.09F, z - 0.05F, pitch, -12F * windup);
+    }
+
+    private static void renderDevicePose(EntityPlayer player, ItemGrenade item, float progress) {
+        boolean mine = "bouncymine".equals(item.type.shortName);
+        float draw = smooth(progress / 0.30F);
+        float reach = smooth((progress - 0.30F) / 0.24F);
+        float recover = smooth((progress - 0.54F) / 0.46F);
+        float carry = draw - recover;
+        float extend = reach - recover;
+        float x = 0.32F + (mine ? -0.13F : 0.14F) * carry - (mine ? 0F : 0.26F) * extend;
+        float y = -0.36F + (mine ? 0.13F : -0.10F) * carry + (mine ? -0.31F : 0.29F) * extend;
+        float z = -0.95F + 0.14F * carry - 0.52F * extend;
+        float pitch = -55F + 30F * extend;
+        FirstPersonHands.render(player, true, x, y, z, pitch, 15F);
+        if (mine)
+            FirstPersonHands.render(player, false, -x, y, z, pitch, -15F);
+        if (progress < item.getThrowReleaseTicks() / (float) item.getThrowAnimationTicks())
+            renderUtilityModel(item, mine ? 0F : x, y + 0.09F, z - 0.05F,
+                    mine ? 0F : -28F * extend, mine ? 0F : 20F * carry);
+    }
+
     private static void renderSupplyPose(EntityPlayer player, ItemGrenade item, float progress) {
         boolean pouch = item.type.isAmmoBag && item.type.spinWhenThrown;
         boolean medicBag = item.type.isMedicBag;
@@ -362,18 +394,22 @@ public class RenderGrenade extends Render implements IItemRenderer {
                     z + 0.04F, -55F + 28F * push, -22F);
         if (progress < item.getThrowReleaseTicks() / (float) item.getThrowAnimationTicks()) {
             float roll = medicBag ? 40F * (carry - push) : -18F * carry;
-            renderUtilityModel(item.type, x - (pouch ? 0F : 0.14F * carry), y + 0.09F,
+            renderUtilityModel(item, x - (pouch ? 0F : 0.14F * carry), y + 0.09F,
                     z - 0.05F, (pouch ? -30F : 35F) * push, roll);
         }
     }
 
-    private static void renderUtilityModel(GrenadeType type, float x, float y, float z, float pitch, float roll) {
+    private static void renderUtilityModel(ItemGrenade item, float x, float y, float z, float pitch, float roll) {
+        GrenadeType type = item.type;
         if (type.model == null) return;
         GL11.glPushMatrix();
         try {
             GL11.glTranslatef(x, y, z);
             GL11.glRotatef(pitch, 1F, 0F, 0F);
             GL11.glRotatef(roll, 0F, 0F, 1F);
+            // The axe blade points along local +X. Turn it forward (-Z) around the handle.
+            if (item.isThrowingAxe())
+                GL11.glRotatef(90F, 0F, 1F, 0F);
             GL11.glScalef(0.85F, 0.85F, 0.85F);
             Minecraft.getMinecraft().renderEngine.bindTexture(FlansModResourceHandler.getTexture(type));
             GL11.glColor4f(1F, 1F, 1F, 1F);
@@ -584,11 +620,20 @@ public class RenderGrenade extends Render implements IItemRenderer {
                 }
                 float progress = throwProgress(mc);
                 boolean animating = progress >= 0F && thrownStack.getItem() == item.getItem();
+                if (grenade.isThrowingAxe()) {
+                    renderAxePose(player, grenade, animating ? progress : 0F);
+                    return;
+                }
+                if (grenade.usesDeviceThrow()) {
+                    renderDevicePose(player, grenade, animating ? progress : 0F);
+                    return;
+                }
+                if (grenade.usesSupplyPose()) {
+                    renderSupplyPose(player, grenade, animating ? progress : 0F);
+                    return;
+                }
                 if (animating) {
-                    if (grenade.isSupply())
-                        renderSupplyPose(player, grenade, progress);
-                    else
-                        renderThrowPose(player, progress, item);
+                    renderThrowPose(player, progress, item);
                     return;
                 }
                 if (grenade.usesChargeThrow()) {
@@ -596,11 +641,10 @@ public class RenderGrenade extends Render implements IItemRenderer {
                     return;
                 }
                 FirstPersonHands.render(player, true, 0.32F, -0.36F, -0.95F, -55F, 15F);
-                if (!grenade.isSupply() || !grenadeType.spinWhenThrown)
-                    FirstPersonHands.render(player, false, -0.18F, -0.45F, -0.85F, -55F, -20F);
+                FirstPersonHands.render(player, false, -0.18F, -0.45F, -0.85F, -55F, -20F);
                 if (grenadeType.isMolotov())
                     renderFlintAndSteel(-0.18F, -0.45F, -0.85F, 0F);
-                renderUtilityModel(grenadeType, 0.32F, -0.27F, -1F, 0F, 0F);
+                renderUtilityModel(grenade, 0.32F, -0.27F, -1F, 0F, 0F);
                 return;
             }
             if (type == ItemRenderType.EQUIPPED) {

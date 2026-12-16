@@ -1028,7 +1028,7 @@ public class EntityGrenade extends EntityShootable implements IEntityAdditionalS
             return;
         detonated = true;
 
-        boolean nativeBlast = MCHeliExplosionBridge.handlesBlast(type.explosionRadius);
+        boolean nativeBlast = MCHeliExplosionBridge.handlesBlast(type.explosionRadius, thrower);
         boolean customEffect = !nativeBlast
                 || type.flashBang || type.isMolotov() || type.isIncendiary || type.smokeTime > 0 || type.motionSensor;
         if (!worldObj.isRemote && customEffect)

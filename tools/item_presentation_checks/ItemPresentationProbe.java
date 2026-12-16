@@ -51,6 +51,31 @@ public final class ItemPresentationProbe {
             }
         }
         require(disabled == 36, "Expected 33 unused ammo definitions and three disabled medical items, got " + disabled);
+        require(GameRegistry.findItem("flansmod", "tanklaser").getCreativeTab() == null
+                        && GameRegistry.findItem("flansmod", "m84") instanceof ItemGrenade,
+                "Expected only the original m84 item");
+        ItemGrenade flashbang = (ItemGrenade) GameRegistry.findItem("flansmod", "m84");
+        require("M84 Flashbang".equals(new ItemStack(flashbang).getDisplayName()) && flashbang.pullsPin(),
+                "Original M84 name or animation lost");
+        ItemGrenade decoy = (ItemGrenade) GameRegistry.findItem("flansmod", "ds3decoy");
+        ItemGrenade bag = (ItemGrenade) GameRegistry.findItem("flansmod", "ammobagcn");
+        require(decoy.usesSupplyPose() && !decoy.isSupply() && !decoy.pullsPin()
+                        && decoy.getThrowReleaseTicks() == bag.getThrowReleaseTicks()
+                        && decoy.getThrowAnimationTicks() == bag.getThrowAnimationTicks(),
+                "Decoy must share bag timing without supplying ammo");
+        for (String id : new String[]{"combataxe", "mtn55", "sensorgrenade", "apsgrenade", "bouncymine"})
+            require(!((ItemGrenade) GameRegistry.findItem("flansmod", id)).pullsPin(), "Unexpected pin pull: " + id);
+        for (ItemBullet item : FlansMod.bulletItems) {
+            String id = item.type.shortName;
+            boolean legendary = "50calexplosive5rdmag".equals(id) || "20x823rdmagExplosive".equals(id)
+                    || "snipex145x114magExplosive".equals(id);
+            ItemStack stack = new ItemStack(item);
+            require(stack.getDisplayName().endsWith("\u00a76[Legendary]") == legendary, "Wrong rarity: " + id);
+            List<String> lines = new ArrayList<String>();
+            item.addInformation(stack, null, lines, false);
+            for (String line : lines)
+                require(!line.contains("[Legendary]"), "Compatible gun rarity on ammo: " + id);
+        }
         require(GameRegistry.findItem("flansmod", "epipen2") == null
                         && GameRegistry.findItem("flansmod", "adrenaline") == null,
                 "Retired injectors still registered");

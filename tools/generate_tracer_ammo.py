@@ -402,9 +402,6 @@ def update_languages(definitions, previous_tracer_short_names):
                       for tracer, _name in variants.values()}
     for lang_file in LANG_DIR.glob("*.lang"):
         lines = lang_file.read_text(encoding="utf-8-sig").splitlines()
-        legendary_suffix = " §6[Legendary]"
-        legendary_keys = {line.split("=", 1)[0].strip().lower() for line in lines
-                          if line.endswith(legendary_suffix)}
         output = []
         for line in lines:
             key = line.split("=", 1)[0].strip().lower()
@@ -421,8 +418,6 @@ def update_languages(definitions, previous_tracer_short_names):
                     continue
                 tracer_short, tracer_name = variants[color]
                 key = "item.%s.name" % tracer_short
-                if key.lower() in legendary_keys or ("item.%s.name" % regular.lower()) in legendary_keys:
-                    tracer_name += legendary_suffix
                 output.append("%s=%s" % (key, tracer_name))
         lang_file.write_text("\n".join(output) + "\n", encoding="utf-8")
 

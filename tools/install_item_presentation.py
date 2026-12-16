@@ -11,9 +11,16 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "development_assets/item_presentation"
+LANG = Path("assets/flansmod/lang/en_US.lang")
+LEGENDARY = " §6[Legendary]"
 ITEM_FOLDERS = {"guns", "attachments", "bullets", "ammo", "grenades", "parts",
                 "planes", "vehicles", "aaguns", "mechaItems", "mechas", "tools", "armorFiles",
                 "boxes", "armorBoxes", "blocks"}
+
+
+def canonical_names():
+    text = (ROOT / "src/main/resources" / LANG).read_text(encoding="utf-8")
+    return dict(line.split("=", 1) for line in text.splitlines() if line.startswith("item.") and "=" in line)
 
 
 def fields(text):
@@ -67,6 +74,7 @@ def attachment_description(values, intro):
 
 def install(pack_root, check=False):
     catalog = json.loads((SOURCE / "catalog.json").read_text(encoding="utf-8"))
+    legendary = {key: name for key, name in canonical_names().items() if name.endswith(LEGENDARY)}
     errors, counts = [], {"definitions": 0, "language entries": 0, "pixel icons": 0}
     # Validate definitions and pixel sources before writing, including mixed encodings.
     # This prevents a later unknown pack entry from leaving a partial install.
@@ -129,7 +137,7 @@ def install(pack_root, check=False):
     for pack in sorted(pack_root.iterdir()):
         if not pack.is_dir():
             continue
-        entries, renamed_keys = {}, set()
+        entries, renamed_keys, ammo_keys = {}, set(), set()
         for folder in sorted(pack.iterdir()):
             if folder.name not in ITEM_FOLDERS or not folder.is_dir():
                 continue
@@ -158,7 +166,9 @@ def install(pack_root, check=False):
                         errors.append("Unreviewed attachment: " + str(path))
                         continue
                     text = replace(text, "Name", data["name"])
-                    text = replace(text, "Description", attachment_description(values, data["description"]))
+                    # Keep the REAP-IR's authored variable-zoom instructions.
+                    if "description" in data:
+                        text = replace(text, "Description", attachment_description(values, data["description"]))
                 if short in catalog.get("original_icons", {}):
                     text = replace(text, "Icon", catalog["original_icons"][short])
                 icon = catalog["icons"].get(short)
@@ -183,19 +193,30 @@ def install(pack_root, check=False):
                     counts["definitions"] += 1
                 prefix = "tile." if folder.name in {"boxes", "armorBoxes", "blocks"} else "item."
                 key = prefix + short + ".name"
-                entries[key] = fields(text)["Name"]
-                if folder.name in {"guns", "attachments"} or "Name" in rules:
+                if short == "tanklaser" and rules.get("HideFromCreative") == "true":
+                    continue
+                if folder.name in {"bullets", "ammo"} or rules.get("InventoryCategory") == "Ammo":
+                    ammo_keys.add(key)
+                entries[key] = legendary.get(key, fields(text)["Name"])
+                if key in legendary or folder.name in {"guns", "attachments"} or "Name" in rules:
                     renamed_keys.add(key)
         if not entries:
             continue
-        language = pack / "assets/flansmod/lang/en_US.lang"
+        language = pack / LANG
         current = language.read_text(encoding="utf-8") if language.is_file() else ""
         lines = current.splitlines()
         present = {line.split("=", 1)[0] for line in lines if "=" in line}
         # Existing translations win except names deliberately revised in this task.
-        updated = [line.split("=", 1)[0] + "=" + entries[line.split("=", 1)[0]]
-                   if "=" in line and line.split("=", 1)[0] in renamed_keys
-                   else line for line in lines]
+        updated = []
+        for line in lines:
+            key, separator, _ = line.partition("=")
+            if key == "item.tanklaser.name" and key not in entries:
+                continue
+            if separator and key in renamed_keys:
+                line = key + "=" + entries[key]
+            elif key in ammo_keys:
+                line = line.removesuffix(LEGENDARY)
+            updated.append(line)
         missing = sorted(entries.keys() - present)
         updated.extend(key + "=" + entries[key] for key in missing)
         result = "\n".join(updated) + "\n"

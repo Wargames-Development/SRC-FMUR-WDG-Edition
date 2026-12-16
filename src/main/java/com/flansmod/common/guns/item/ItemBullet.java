@@ -33,6 +33,7 @@ import java.util.Objects;
  * Implemented from old source.
  */
 public class ItemBullet extends ItemShootable implements IFlanItem, IGunboxDescriptionable {
+    private static final String LEGENDARY_SUFFIX = " \u00a76[Legendary]";
     public BulletType type;
 
     public String originGunbox = "";
@@ -176,6 +177,9 @@ public class ItemBullet extends ItemShootable implements IFlanItem, IGunboxDescr
                 String localizationKey = "item." + gun.shortName + ".name";
                 String localizedName = StatCollector.translateToLocal(localizationKey);
                 String displayName = localizationKey.equals(localizedName) ? gun.name : localizedName;
+                // The compatible gun's rarity does not describe this magazine.
+                if (displayName != null && displayName.endsWith(LEGENDARY_SUFFIX))
+                    displayName = displayName.substring(0, displayName.length() - LEGENDARY_SUFFIX.length());
                 if (displayName != null && !compatibleGuns.contains(displayName)) {
                     compatibleGuns.add(displayName);
                 }

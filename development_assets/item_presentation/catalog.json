@@ -870,6 +870,9 @@
       "name": "CNVD-T",
       "description": "Manufacturer: L-3 Insight Technology_CNVD-T clip-on thermal sight"
     },
+    "reap_ir": {
+      "name": "REAP-IR Thermal Scope"
+    },
     "coyote": {
       "name": "Coyote [RDS]",
       "description": "Coyote unmagnified red-dot sight"
@@ -1559,6 +1562,7 @@
       "InventoryCategory": "Gadgets"
     },
     "m84": {
+      "Name": "M84 Flashbang",
       "InventoryCategory": "Gadgets"
     },
     "medicbagcn": {
@@ -1586,6 +1590,7 @@
       "InventoryCategory": "Ammo"
     },
     "tanklaser": {
+      "HideFromCreative": "true",
       "InventoryCategory": "Gadgets"
     },
     "type82frag": {
