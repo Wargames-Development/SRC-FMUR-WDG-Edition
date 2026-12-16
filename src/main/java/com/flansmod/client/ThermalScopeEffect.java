@@ -105,6 +105,7 @@ public final class ThermalScopeEffect {
     }
 
     public static void prepareModelLensFrame(Minecraft mc, float partialTicks) {
+        CameraRenderManager.INSTANCE.warmup(mc, MODEL_LENS_SIZE);
         if (isColorPictureInPictureDisplay() || !isActive(mc) || mc.theWorld == null
                 || !GLContext.getCapabilities().OpenGL20 || !OpenGlHelper.isFramebufferEnabled()) return;
         if (!tryBeginThermalSample()) return;
@@ -143,6 +144,8 @@ public final class ThermalScopeEffect {
         synchronizeThermalSensor(mc);
         if (isActive(mc) && mc.renderViewEntity != null)
             CameraRenderManager.INSTANCE.capture(partialTicks);
+        else if (mc.renderViewEntity != null)
+            CameraRenderManager.INSTANCE.captureWarmupView(partialTicks);
     }
 
     private static void renderScopedWorld(Minecraft mc, float partialTicks) {

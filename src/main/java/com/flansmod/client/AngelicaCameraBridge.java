@@ -14,6 +14,9 @@ final class AngelicaCameraBridge implements CameraRenderManager.ShaderCamera {
     private final Method supports, render, phase, translucent, release, program;
     private Method distantAvailable, distantBegin, distantOffset, distantEnd, actorTargets, actorProjection;
     private final ShaderScopeScene scene;
+    private final CameraTerrain terrain;
+    private Object primaryPipeline;
+    private boolean pipelineProbeFailed;
     private Framebuffer target;
 
     static AngelicaCameraBridge find() throws ReflectiveOperationException {
@@ -37,14 +40,28 @@ final class AngelicaCameraBridge implements CameraRenderManager.ShaderCamera {
         } catch (NoSuchMethodException olderCompanion) { distantAvailable = null; }
         try { actorTargets=api.getMethod("actorTargets");actorProjection=api.getMethod("actorProjection"); }
         catch(NoSuchMethodException olderCompanion) { actorTargets=null;actorProjection=null; }
-        CameraTerrain terrain = (CameraTerrain) Class.forName("com.flansmod.client.compat.AngelicaCameraTerrain")
+        terrain = (CameraTerrain) Class.forName("com.flansmod.client.compat.AngelicaCameraTerrain")
             .getConstructor(BiFunction.class).newInstance((BiFunction<Object, Object, Object>) (pass, config) -> invoke(program, pass, config));
         scene = new ShaderScopeScene(this, terrain);
     }
     int[] actorTargets() { return actorTargets==null?null:(int[])invoke(actorTargets); }
     FloatBuffer actorProjection() { return actorProjection==null?null:(FloatBuffer)invoke(actorProjection); }
     void capture(CameraView primary) { scene.capture(primary); }
-    @Override public boolean isSupported() { return (Boolean) invoke(supports); }
+    private Object currentPipeline() {
+        if (pipelineProbeFailed) return null;
+        try { return terrain.currentPipeline(); }
+        catch (RuntimeException | LinkageError unavailable) {
+            pipelineProbeFailed = true;
+            return null;
+        }
+    }
+
+    boolean pipelineChanged() { return currentPipeline() != primaryPipeline; }
+
+    @Override public boolean isSupported() {
+        primaryPipeline = currentPipeline();
+        return (Boolean) invoke(supports);
+    }
     void phase(String value) { invoke(phase, value); }
     void beginTranslucents() { invoke(translucent); }
     boolean hasDistantTerrain() { return distantAvailable != null && (Boolean) invoke(distantAvailable); }
@@ -53,12 +70,28 @@ final class AngelicaCameraBridge implements CameraRenderManager.ShaderCamera {
     void endDistantTerrain() { invoke(distantEnd); }
 
     @Override public Framebuffer render(CameraView view) {
+        return render(view, false);
+    }
+
+    void warmup(CameraView view) {
+        render(view, true);
+    }
+
+    private Framebuffer render(CameraView view, boolean warmup) {
         int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING), draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try (ThermalRenderApi.CameraPass ignored = ThermalRenderApi.beginCameraPass()) {
             if (target == null || target.framebufferWidth != view.width || target.framebufferHeight != view.height) {
                 if (target != null) { invoke(release, target); target.deleteFramebuffer(); }
                 target = new Framebuffer(view.width, view.height, true);
+            }
+            if (warmup) {
+                // Angelica owns pipeline creation and restoration. Do not replay entities,
+                // publish a lens image or advance the sensor clock for this private pass.
+                invoke(render, target, view.projection, view.modelView, view.partialTicks,
+                        (BooleanSupplier) () -> { terrain.warmup(); beginTranslucents(); return true; },
+                        (BooleanSupplier) () -> true);
+                return null;
             }
             return (Boolean) invoke(render, target, view.projection, view.modelView, view.partialTicks,
                     (BooleanSupplier) () -> scene.draw(Minecraft.getMinecraft(), view),
@@ -69,6 +102,7 @@ final class AngelicaCameraBridge implements CameraRenderManager.ShaderCamera {
         }
     }
     @Override public void destroy() {
+        primaryPipeline = null;
         scene.destroy();
         if (target != null) { invoke(release, target); target.deleteFramebuffer(); target = null; }
     }

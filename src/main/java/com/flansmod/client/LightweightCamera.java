@@ -39,6 +39,13 @@ final class LightweightCamera {
     String failure() { return failure; }
     void capture(CameraView source) { distant.capture(source); }
 
+    void warmup() throws Exception {
+        try (AutoCloseable isolated = ThermalRenderApi.beginIsolatedGeometry();
+             ThermalRenderApi.CameraPass ignored = ThermalRenderApi.beginCameraPass()) {
+            if (selectTerrain()) terrain.warmup();
+        }
+    }
+
     Framebuffer render(Minecraft mc, CameraView view, boolean thermal, boolean ignoreAtmosphere, boolean colourScope) {
         try(ThermalRenderApi.CameraPass ignored=ThermalRenderApi.beginCameraPass()) { return renderView(mc,view,thermal,ignoreAtmosphere,colourScope); }
     }

@@ -51,8 +51,12 @@ public final class AngelicaCameraTerrain implements CameraTerrain, ChunkRenderLi
     public AngelicaCameraTerrain() { this(null); }
     public AngelicaCameraTerrain(BiFunction<Object, Object, Object> shaderPrograms) { this.shaderPrograms = shaderPrograms; }
 
-    @Override public boolean begin(final CameraView view) {
-        CeleritasWorldRenderer world = CeleritasWorldRenderer.getInstanceOrNull();
+    @Override public Object currentPipeline() {
+        net.coderbot.iris.pipeline.PipelineManager manager = net.coderbot.iris.Iris.getPipelineManagerNullable();
+        return manager == null ? null : manager.getPipelineNullable();
+    }
+
+    private boolean prepareRenderer(CeleritasWorldRenderer world) {
         if (world == null || world.getRenderSectionManager() == null) return false;
         RenderDevice.enterManagedCode(); managed = true;
         commands = RenderDevice.INSTANCE.createCommandList();
@@ -62,6 +66,20 @@ public final class AngelicaCameraTerrain implements CameraTerrain, ChunkRenderLi
             configuration = next;
             renderer = new CameraChunkRenderer(next, shaderPrograms);
         }
+        return true;
+    }
+
+    @Override public void warmup() {
+        try {
+            if (!prepareRenderer(CeleritasWorldRenderer.getInstanceOrNull())) return;
+            for (TerrainRenderPass pass : (Iterable<TerrainRenderPass>)configuration.getAllKnownRenderPasses()::iterator)
+                renderer.warmup(pass);
+        } finally { close(); }
+    }
+
+    @Override public boolean begin(final CameraView view) {
+        CeleritasWorldRenderer world = CeleritasWorldRenderer.getInstanceOrNull();
+        if (!prepareRenderer(world)) return false;
         lists.clear(); byRegion.clear(); visible.clear();
         for (RenderSection section : world.getRenderSectionManager().getAllRenderSections()) {
             if (!section.isBuilt() || section.isDisposed() || !section.getBuiltContext().hasBlockGeometry) continue;
@@ -158,6 +176,11 @@ public final class AngelicaCameraTerrain implements CameraTerrain, ChunkRenderLi
         private GlProgram<? extends ChunkShaderInterface> scopeProgram;
         CameraChunkRenderer(RenderPassConfiguration<?> configuration, BiFunction<Object, Object, Object> shaderPrograms) {
             super(RenderDevice.INSTANCE, configuration); this.configuration = configuration; this.shaderPrograms = shaderPrograms;
+        }
+        void warmup(TerrainRenderPass pass) {
+            // Match ShaderChunkRenderer.begin's cache key without starting a draw or traversing sections.
+            if (shaderPrograms == null) compileProgram(new ChunkShaderOptions(getShaderComponents(), pass));
+            else shaderPrograms.apply(pass, configuration);
         }
         @Override @SuppressWarnings("unchecked") protected void begin(TerrainRenderPass pass) {
             if (shaderPrograms == null) { super.begin(pass); return; }

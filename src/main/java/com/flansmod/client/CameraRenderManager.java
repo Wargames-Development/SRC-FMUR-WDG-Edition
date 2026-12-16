@@ -4,6 +4,7 @@ import com.flansmod.common.FlansMod;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.client.resources.IResourceManager;
@@ -20,6 +21,8 @@ public final class CameraRenderManager implements IResourceManagerReloadListener
     private final LightweightCamera lightweight = new LightweightCamera();
     private Object world;
     private boolean captured;
+    private boolean terrainWarm, packWarm, performanceMode;
+    private boolean warmupView;
     private ShaderCamera shaderCamera;
     private boolean shaderFailed;
     private boolean shaderChecked;
@@ -45,7 +48,9 @@ public final class CameraRenderManager implements IResourceManagerReloadListener
 
     void beginFrame(Minecraft mc) {
         captured = false;
+        warmupView = false;
         if (world != mc.theWorld) {
+            terrainWarm = packWarm = false;
             CameraWeather.invalidate();
             lightweight.destroy();
             ThermalScopeEffect.invalidateCameraResources();
@@ -57,6 +62,7 @@ public final class CameraRenderManager implements IResourceManagerReloadListener
     }
 
     @Override public void onResourceManagerReload(IResourceManager resources) {
+        terrainWarm = packWarm = warmupView = false;
         CameraWeather.invalidate();
         lightweight.destroy();
         ThermalScopeEffect.invalidateCameraResources();
@@ -69,10 +75,54 @@ public final class CameraRenderManager implements IResourceManagerReloadListener
             ThermalCamera.ensureShader();
             ThermalScopeEffect.ensureColorLensShader();
             try {
+                DistantCameraGeometry.reloadProgram();
+            } catch (RuntimeException | LinkageError failure) {
+                FlansMod.logger.warn("[Camera] Distant shader warmup failed; will retry on demand", failure);
+            }
+            try {
                 CameraParticles.warmup();
             } catch (RuntimeException failure) {
                 FlansMod.log("[Thermal] camera particle shader warmup failed: " + failure);
             }
+        }
+    }
+
+    void captureWarmupView(float partialTicks) {
+        if (captured || world == null || ThermalRenderApi.isAuxiliaryView()) return;
+        boolean performance = FlansMod.pipRenderingMode == 1;
+        if (performanceMode && !performance) packWarm = false;
+        performanceMode = performance;
+        // Iris can replace its pipeline without issuing an MC resource reload.
+        if (packWarm && !shaderFailed && !performance && shaderCamera instanceof AngelicaCameraBridge
+                && ((AngelicaCameraBridge)shaderCamera).pipelineChanged()) {
+            terrainWarm = packWarm = false;
+        }
+        if (packWarm || !OpenGlHelper.isFramebufferEnabled() || !GLContext.getCapabilities().OpenGL20) return;
+        primary.capture(RenderManager.renderPosX, RenderManager.renderPosY, RenderManager.renderPosZ, partialTicks);
+        warmupView = true;
+    }
+
+    // Run only after the main world pipeline has finalized. Spread the two
+    // independent program caches over separate initial world frames.
+    void warmup(Minecraft mc, int size) {
+        if (!warmupView || captured || world != mc.theWorld || mc.thePlayer == null || mc.renderViewEntity == null) return;
+        warmupView = false;
+        try {
+            if (!terrainWarm) {
+                terrainWarm = true;
+                lightweight.warmup();
+            } else if (!packWarm) {
+                if (mc.displayWidth <= 0 || mc.displayHeight <= 0 || !Float.isFinite(primary.partialTicks)) return;
+                for (int i = 0; i < 16; i++) {
+                    if (!Float.isFinite(primary.projection.get(i)) || !Float.isFinite(primary.modelView.get(i))) return;
+                }
+                packWarm = true;
+                if (!supportsShaderScope(false, true, false) || !(shaderCamera instanceof AngelicaCameraBridge)) return;
+                secondary.set(primary, size, size, 1F, (float)mc.displayWidth / mc.displayHeight, 1F);
+                ((AngelicaCameraBridge)shaderCamera).warmup(secondary);
+            }
+        } catch (Exception | LinkageError failure) {
+            FlansMod.logger.warn("[Camera] Optional terrain warmup failed; keeping on-demand rendering", failure);
         }
     }
 

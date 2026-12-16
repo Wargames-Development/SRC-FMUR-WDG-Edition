@@ -1189,6 +1189,13 @@ public final class ThermalGpuChecks {
         int callerVao=GL30.glGenVertexArrays();GL30.glBindVertexArray(callerVao);
         BorrowedVertices near=new BorrowedVertices(2),far=new BorrowedVertices(200);
         try {
+            DistantCameraGeometry.reloadProgram();
+            Field program=field(DistantCameraGeometry.class,"program");
+            int warmed=program.getInt(null);
+            check(warmed!=0 && GL20.glIsProgram(warmed),"Distant camera program linked before first use");
+            DistantCameraGeometry.warmup();
+            check(warmed==program.getInt(null) && GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)==callerVao,
+                    "Repeated warmup keeps the linked program and caller VAO");
             terrain.bindBufferType(BorrowedVertices.class);
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER,output);
             GL30.glBindRenderbuffer(GL30.GL_RENDERBUFFER,depth);
@@ -1215,6 +1222,7 @@ public final class ThermalGpuChecks {
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT|GL11.GL_DEPTH_BUFFER_BIT);
                 GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER,near.id);
                 check(terrain.beginDraw(view,0,32),"Independent DH material program compiles");
+                check(GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)==warmed,"First and subsequent draws reuse warm program");
                 terrain.offset(mesh==near?-1:-100,mesh==near?-1:-100,mesh==near?-10:-1000);
                 check(terrain.drawMesh(mesh),"Borrowed DH vertex and per-mesh index buffers draw");terrain.endDraw();
                 ByteBuffer sample=pixel(64,64);
@@ -1252,6 +1260,9 @@ public final class ThermalGpuChecks {
                 check(terrain.failure().isEmpty(),"Transient upload diagnostics do not latch the camera off");
             } finally { terrain.endDraw(); }
             terrain.destroy();
+            check(GL20.glIsProgram(warmed),"World cleanup preserves the shared camera shader");
+            DistantCameraGeometry.reloadProgram();
+            check(GL20.glIsProgram(program.getInt(null)),"Reload leaves a linked program for the next camera");
             check(GL15.glIsBuffer(near.id)&&GL15.glIsBuffer(far.id)&&GL15.glIsBuffer(near.indices.id)
                     &&GL15.glIsBuffer(far.indices.id),"Camera destroy retains all borrowed DH GPU buffers");
             check(GL11.glGetError()==GL11.GL_NO_ERROR,"Private DH geometry has no GL errors");
@@ -1814,7 +1825,7 @@ public final class ThermalGpuChecks {
     }
 
     private static void scopeTerritoryBorders() throws Exception {
-        Method draw = WGCoreScopeCompat.class.getDeclaredMethod("drawBorders", CameraView.class, java.util.List.class);
+        Method draw = WGCoreScopeCompat.class.getDeclaredMethod("drawBorders", CameraView.class, java.util.List.class, java.util.List.class);
         draw.setAccessible(true);
         CameraView view = new CameraView();
         view.x = 16000000;
@@ -1854,7 +1865,7 @@ public final class ThermalGpuChecks {
                 GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
                 GL11.glColorMask(false, false, false, false);
                 GL14.glBlendEquation(GL14.GL_FUNC_REVERSE_SUBTRACT);
-                draw.invoke(null, view, columns);
+                draw.invoke(null, view, columns, java.util.Collections.emptyList());
                 check((pixel(80, 64).get(1) & 255) > 200, "Exposed border keeps its color and camera-relative position");
                 check((pixel(48, 64).get(0) & 255) == 0, "Terrain depth hides the far border");
                 FloatBuffer sampledDepth = BufferUtils.createFloatBuffer(1);

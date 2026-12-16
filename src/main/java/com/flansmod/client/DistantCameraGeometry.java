@@ -52,8 +52,11 @@ final class DistantCameraGeometry {
     private Field bufferLock;
     private Method bufferId, vertexCount, indexBuffer, indexId, indexType;
     private Field indexLock;
-    private int program, vao, oldVao, oldArray, oldProgram;
-    private int offsetUniform,oldActiveTexture,oldAtlas;
+    // Both camera backends use identical sources on the render thread. Only the
+    // program is shared. VAOs and borrowed scene resources belong to each view.
+    private static int program, offsetUniform;
+    private int vao, oldVao, oldArray, oldProgram;
+    private int oldActiveTexture,oldAtlas;
     private boolean drawing;
     private boolean coverageBound;
     private CameraDhFog fog = new CameraDhFog();
@@ -220,13 +223,23 @@ final class DistantCameraGeometry {
         return beginDraw(view, clipDistance, start);
     }
 
-    boolean beginDraw(CameraView view, float clipDistance, double start) {
-        if (!Double.isFinite(PlayerLodProjection.projected(start + 1, start))) return false;
+    static void warmup() {
         if (program == 0) {
             program = createProgram();
             offsetUniform = GL20.glGetUniformLocation(program, "cameraOffset");
-            if (vao == 0) vao = GLContext.getCapabilities().OpenGL30 ? GL30.glGenVertexArrays() : ARBVertexArrayObject.glGenVertexArrays();
         }
+    }
+
+    static void reloadProgram() {
+        if (program != 0) GL20.glDeleteProgram(program);
+        program = 0;
+        if (GLContext.getCapabilities().OpenGL30 || GLContext.getCapabilities().GL_ARB_vertex_array_object) warmup();
+    }
+
+    boolean beginDraw(CameraView view, float clipDistance, double start) {
+        if (!Double.isFinite(PlayerLodProjection.projected(start + 1, start))) return false;
+        warmup();
+        if (vao == 0) vao = GLContext.getCapabilities().OpenGL30 ? GL30.glGenVertexArrays() : ARBVertexArrayObject.glGenVertexArrays();
         oldVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         oldArray = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
         oldProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
@@ -330,12 +343,11 @@ final class DistantCameraGeometry {
         return shader;
     }
     void destroy() {
-        if (program != 0) GL20.glDeleteProgram(program);
         if (vao != 0) {
             if (GLContext.getCapabilities().OpenGL30) GL30.glDeleteVertexArrays(vao);
             else ARBVertexArrayObject.glDeleteVertexArrays(vao);
         }
-        program = 0; vao = 0; buffers = null; count = 0; failure = ""; waiting = ""; checked = false; present = false; primary = null;
+        vao = 0; buffers = null; count = 0; failure = ""; waiting = ""; checked = false; present = false; primary = null;
         fog = new CameraDhFog(); colourFog = false;
     }
 }
