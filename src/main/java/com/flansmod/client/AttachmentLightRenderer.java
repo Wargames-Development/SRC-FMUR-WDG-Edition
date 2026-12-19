@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.IdentityHashMap;
 import java.util.WeakHashMap;
 import java.util.List;
+import java.util.ArrayList;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.client.Minecraft;
@@ -62,23 +63,26 @@ public final class AttachmentLightRenderer {
     private static boolean projectionPrepared;
     private static float renderPartial;
     private static boolean nightVisionActive;
-    private static boolean captureScopeCones;
+    private static boolean captureScopeLights;
     private static int scopeConeCount;
+    private static final List<ScopeLaser> scopeLasers = new ArrayList<>();
 
     private AttachmentLightRenderer() {
     }
 
     static void beginFrame() {
         scopeConeCount = 0;
+        scopeLasers.clear();
         SCOPE_HAND_POSES.clear();
     }
 
     public static void render(RenderWorldLastEvent event) {
         scopeConeCount = 0;
+        scopeLasers.clear();
         Minecraft mc = Minecraft.getMinecraft();
         EntityLivingBase camera = mc.renderViewEntity;
         if (mc.theWorld == null || mc.thePlayer == null || camera == null) return;
-        captureScopeCones = ThermalScopeEffect.isColorPictureInPictureDisplay();
+        captureScopeLights = ThermalScopeEffect.isColorPictureInPictureDisplay();
         if (renderedWorld != mc.theWorld) { EMITTERS.clear(); renderedWorld = mc.theWorld; }
         HAND_ORIGINS.clear();
         handheldEyeOrigin = null;
@@ -126,7 +130,7 @@ public final class AttachmentLightRenderer {
                 lights -= renderPlayer(player, event.partialTicks, nightVision, lights);
             }
         } finally {
-            captureScopeCones = false;
+            captureScopeLights = false;
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
@@ -134,7 +138,7 @@ public final class AttachmentLightRenderer {
 
     /** The scope target and its camera matrices are bound by the caller. */
     static void renderScope(CameraView view) {
-        if (scopeConeCount == 0) return;
+        if (scopeConeCount == 0 && scopeLasers.isEmpty()) return;
         int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT | GL11.GL_CLIENT_PIXEL_STORE_BIT);
@@ -162,15 +166,21 @@ public final class AttachmentLightRenderer {
             GL11.glShadeModel(GL11.GL_SMOOTH);
             GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
             GL11.glPolygonOffset(-1F, -1F);
-            SCOPE_LIGHT.begin(Matrix4f.mul(matrix(GL11.GL_PROJECTION_MATRIX), matrix(GL11.GL_MODELVIEW_MATRIX), null));
+            Matrix4f clip = Matrix4f.mul(matrix(GL11.GL_PROJECTION_MATRIX), matrix(GL11.GL_MODELVIEW_MATRIX), null);
+            SCOPE_LIGHT.begin(clip);
             GL11.glTranslated(-view.x, -view.y, -view.z);
             for (int i = 0; i < scopeConeCount; i++) {
                 ScopeCone cone = scopeCones[i];
-                if (cone.handAttachment != null) drawScopeHandCone(view, cone);
+                if (cone.handAttachment != null) drawScopeHandLight(view, cone.handAttachment, cone.origin, null);
                 else if (!projectScopeCone(view, cone.origin, cone.forward, cone.right, cone.up, cone.spread,
                         cone.range, cone.strength, cone.depths, cone.shadow)) {
                     drawFlashlightMesh(cone.hits, cone.alpha);
                 }
+            }
+            for (ScopeLaser laser : scopeLasers) {
+                if (laser.direction == null) drawScopeHandLight(view, laser.light, laser.origin, clip);
+                else drawLaserResult(laser.light, laser.origin, laser.direction, laser.muzzle, laser.hit,
+                        laser.end, view, clip);
             }
         } finally {
             GL20.glUseProgram(program);
@@ -180,8 +190,8 @@ public final class AttachmentLightRenderer {
         }
     }
 
-    private static void drawScopeHandCone(CameraView view, ScopeCone cone) {
-        AttachmentType attachment = cone.handAttachment;
+    private static void drawScopeHandLight(CameraView view, AttachmentType attachment, Vec3 origin,
+                                           Matrix4f laserClip) {
         HandPose hand = SCOPE_HAND_POSES.get(attachment);
         Minecraft mc = Minecraft.getMinecraft();
         EntityPlayer player = mc.thePlayer;
@@ -190,10 +200,19 @@ public final class AttachmentLightRenderer {
         Vector4f start = handClip(hand.eye, hand.projection), tip = handClip(hand.tipEye, hand.projection);
         if (inverse == null || start == null || tip == null || start.w <= 0.05F) return;
         Vec3 muzzle = unproject(inverse, start), end = unproject(inverse, tip);
-        if (muzzle == null || end == null || traceBetween(player.worldObj, cone.origin, muzzle) != null) return;
-        Vec3 forward = laserDirection(muzzle, cone.origin, player.getLook(view.partialTicks),
+        if (muzzle == null || end == null || traceBetween(player.worldObj, origin, muzzle) != null) return;
+        Vec3 forward = laserDirection(muzzle, origin, player.getLook(view.partialTicks),
                 directionBetween(muzzle, end), hand.pose);
         Vec3 right = flashlightRight(forward), up = forward.crossProduct(right).normalize();
+        if (laserClip != null) {
+            int beams = attachment.laserBeams == 3 ? 3 : 1;
+            for (int beam = 0; beam < beams; beam++) {
+                Vec3 startPoint = beams == 1 ? muzzle : triangleOrigin(muzzle, right, up, beam,
+                        bounded(attachment.laserSpacing, 0.08F, 0.02F, 0.25F));
+                renderLaserRay(player, attachment, startPoint, startPoint, forward, view, laserClip);
+            }
+            return;
+        }
         float range = bounded(attachment.flashlightRange, 10F, 1F, 64F);
         double spread = flashlightSpread(attachment.flashlightConeAngle);
         float strength = flashlightIntensity(attachment.flashlightStrength);
@@ -274,7 +293,7 @@ public final class AttachmentLightRenderer {
             if (attachment.flashlight && lights < budget) {
                 if (handModel) {
                     HAND_ORIGINS.put(attachment, origin);
-                    if (captureScopeCones && scopeConeCount < scopeCones.length) {
+                    if (captureScopeLights && scopeConeCount < scopeCones.length) {
                         ScopeCone cone = nextScopeCone();
                         cone.handAttachment = attachment;
                         cone.origin = origin;
@@ -358,15 +377,12 @@ public final class AttachmentLightRenderer {
 
     private static void drawLaser(EntityPlayer player, AttachmentType light, Vec3 origin, Vec3 forward, Vec3 right) {
         if (light.infrared && !nightVisionActive) return;
-        float range = bounded(light.laserRange, 128F, 1F, 128F);
-        float r = bounded(light.laserRed, 1F, 0F, 1F);
-        float g = bounded(light.laserGreen, 0F, 0F, 1F);
-        float b = bounded(light.laserBlue, 0F, 0F, 1F);
         // Visible and IR lasers share the gun pose; NV only controls beam visibility.
         boolean socket = light.model != null;
         Minecraft mc = Minecraft.getMinecraft();
         if (socket && player == mc.thePlayer && mc.gameSettings.thirdPersonView == 0) {
             HAND_ORIGINS.put(light, origin);
+            if (captureScopeLights) scopeLasers.add(new ScopeLaser(light, origin, null, null, null, null));
             prepareProjection(); // Preserve world/entity depth before the first-person gun draws.
             return;
         }
@@ -385,15 +401,34 @@ public final class AttachmentLightRenderer {
             direction = laserDirection(muzzle, origin, forward, directionBetween(muzzle, tip), emitter.pose);
         }
         if (light.infrared && traceBetween(player.worldObj, origin, muzzle) != null) return;
-        Vec3 rayOrigin = socket ? muzzle : origin;
+        renderLaserRay(player, light, socket ? muzzle : origin, muzzle, direction, null, WORLD_CLIP);
+    }
+
+    private static void renderLaserRay(EntityPlayer player, AttachmentType light, Vec3 rayOrigin, Vec3 muzzle,
+                                       Vec3 direction, CameraView view, Matrix4f clip) {
+        float range = bounded(light.laserRange, 128F, 1F, 128F);
         MovingObjectPosition hit = traceLaser(player.worldObj, player, rayOrigin,
                 rayOrigin.addVector(direction.xCoord * range, direction.yCoord * range, direction.zCoord * range), renderPartial);
-        drawSpot(light, hit, rayOrigin, direction, r, g, b);
+        Vec3 end = null;
         if (nightVisionActive) {
             // Let scene depth stop the beam on actual skin, including gaps between animated limbs.
-            Vec3 end = rayOrigin.addVector(direction.xCoord * range, direction.yCoord * range, direction.zCoord * range);
+            end = rayOrigin.addVector(direction.xCoord * range, direction.yCoord * range, direction.zCoord * range);
             MovingObjectPosition obstruction = traceBetween(player.worldObj, muzzle, end);
             if (obstruction != null) end = obstruction.hitVec;
+        }
+        if (view == null && captureScopeLights && (hit != null || end != null)) {
+            scopeLasers.add(new ScopeLaser(light, rayOrigin, direction, muzzle, hit, end));
+        }
+        drawLaserResult(light, rayOrigin, direction, muzzle, hit, end, view, clip);
+    }
+
+    private static void drawLaserResult(AttachmentType light, Vec3 origin, Vec3 direction, Vec3 muzzle,
+                                        MovingObjectPosition hit, Vec3 end, CameraView view, Matrix4f clip) {
+        float r = bounded(light.laserRed, 1F, 0F, 1F);
+        float g = bounded(light.laserGreen, 0F, 0F, 1F);
+        float b = bounded(light.laserBlue, 0F, 0F, 1F);
+        drawSpot(light, hit, origin, direction, r, g, b, view, clip);
+        if (end != null) {
             drawBeam(muzzle, end, r, g, b, 0.024D, 0.30F);
             drawBeam(muzzle, end, Math.min(1F, r + 0.3F), Math.min(1F, g + 0.3F),
                     Math.min(1F, b + 0.3F), 0.008D, 0.90F);
@@ -401,20 +436,22 @@ public final class AttachmentLightRenderer {
     }
 
     private static void drawSpot(AttachmentType light, MovingObjectPosition hit, Vec3 origin,
-                                 Vec3 direction, float r, float g, float b) {
+                                 Vec3 direction, float r, float g, float b, CameraView view, Matrix4f clip) {
         float brightness = bounded(light.laserBrightness, 2F, 0.5F, 5F);
         if (hit != null) {
             // Brightness controls intensity, not spot size; cap the small range compensation.
             float size = (float) Math.min(1.5D, 1D + origin.distanceTo(hit.hitVec) * 0.005D)
                     * bounded(light.laserDotScale, 1F, 0.25F, 1F);
             if (hit.entityHit != null) {
-                prepareProjection();
+                if (view == null) prepareProjection();
+                FlashlightProjection projection = view == null ? WORLD_LIGHT : SCOPE_LIGHT;
+                double x = view == null ? cameraPosition.xCoord : view.x;
+                double y = view == null ? cameraPosition.yCoord : view.y;
+                double z = view == null ? cameraPosition.zCoord : view.z;
                 AxisAlignedBB bounds = entityBounds(hit.entityHit, renderPartial).expand(0.01D, 0.01D, 0.01D);
-                Vec3 relative = Vec3.createVectorHelper(origin.xCoord - cameraPosition.xCoord,
-                        origin.yCoord - cameraPosition.yCoord, origin.zCoord - cameraPosition.zCoord);
-                AxisAlignedBB relativeBounds = bounds.getOffsetBoundingBox(-cameraPosition.xCoord,
-                        -cameraPosition.yCoord, -cameraPosition.zCoord);
-                if (WORLD_LIGHT.drawLaserSpot(relative, direction, relativeBounds, WORLD_CLIP,
+                Vec3 relative = origin.addVector(-x, -y, -z);
+                AxisAlignedBB relativeBounds = bounds.getOffsetBoundingBox(-x, -y, -z);
+                if (projection.drawLaserSpot(relative, direction, relativeBounds, clip,
                         0.036F * size, brightness, r, g, b)) return;
             }
             drawDisc(hit, 0.036F * size, r, g, b, Math.min(0.7F, brightness * 0.16F));
@@ -531,7 +568,7 @@ public final class AttachmentLightRenderer {
         boolean needsShadow = player != mc.thePlayer || mc.gameSettings.thirdPersonView != 0
                 || mc.renderViewEntity != mc.thePlayer;
         Vec3 relativeOrigin = origin.addVector(-cameraPosition.xCoord, -cameraPosition.yCoord, -cameraPosition.zCoord);
-        if (captureScopeCones && scopeConeCount < scopeCones.length) {
+        if (captureScopeLights && scopeConeCount < scopeCones.length) {
             recordScopeCone(origin, forward, right, up, (float) spread, range, intensity, needsShadow);
         }
         if (WORLD_LIGHT.draw(relativeOrigin, forward, right, up, (float) spread, range, intensity, DEPTHS, needsShadow)) return;
@@ -668,7 +705,7 @@ public final class AttachmentLightRenderer {
                 || !attachment.isLaserPointer && !attachment.flashlight || !FlashlightState.isEnabled(gun)
                 || gun != ((EntityPlayer) owner).getHeldItem()
                 || ThermalScopeEffect.isRenderingScopedWorld()) return;
-        boolean captureHand = firstPerson && attachment.flashlight && owner == Minecraft.getMinecraft().thePlayer
+        boolean captureHand = firstPerson && owner == Minecraft.getMinecraft().thePlayer
                 && ThermalScopeEffect.isColorPictureInPictureDisplay();
         boolean infraredHidden = attachment.infrared && !nightVisionActive;
         if (infraredHidden && !captureHand) return;
@@ -828,7 +865,7 @@ public final class AttachmentLightRenderer {
                 GL11.glMatrixMode(GL11.GL_PROJECTION); GL11.glLoadMatrix(MATRIX_BUFFER);
                 GL11.glMatrixMode(GL11.GL_MODELVIEW);
                 GL11.glTranslated(-cameraPosition.xCoord, -cameraPosition.yCoord, -cameraPosition.zCoord);
-                drawSpot(attachment, hit, muzzle, direction, r, g, b);
+                drawSpot(attachment, hit, muzzle, direction, r, g, b, null, WORLD_CLIP);
                 GL11.glLoadIdentity(); GL11.glMatrixMode(GL11.GL_PROJECTION); GL11.glLoadIdentity();
                 GL11.glMatrixMode(GL11.GL_MODELVIEW);
             }
@@ -864,6 +901,22 @@ public final class AttachmentLightRenderer {
     private static Emitter emitter(EntityPlayer player, AttachmentType attachment) {
         Map<AttachmentType, Emitter> emitters = EMITTERS.get(player);
         return emitters == null ? null : emitters.get(attachment);
+    }
+
+    private static final class ScopeLaser {
+        final AttachmentType light;
+        // A hand emitter needs the final gun pose before its ray can be traced.
+        final Vec3 origin, direction, muzzle, end;
+        final MovingObjectPosition hit;
+
+        ScopeLaser(AttachmentType light, Vec3 origin, Vec3 direction, Vec3 muzzle, MovingObjectPosition hit, Vec3 end) {
+            this.light = light;
+            this.origin = origin;
+            this.direction = direction;
+            this.muzzle = muzzle;
+            this.hit = hit;
+            this.end = end;
+        }
     }
 
     private static final class ScopeCone {
