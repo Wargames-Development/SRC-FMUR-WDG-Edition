@@ -74,6 +74,10 @@ public class FireHelper {
         if (!entity.worldObj.isRemote && entity.target != null && restTimeCount == 0 && entity.lockOnTimeCount >= type.shootStartTick && currentWeapon.getItem() instanceof ItemGun) {
 
             ItemGun gun = (ItemGun) currentWeapon.getItem();
+            if (!gun.type.canFireIn(entity.worldObj.provider)) {
+                entity.weaponState = EnumWeaponState.IDLE;
+                return EnumWeaponState.IDLE;
+            }
             if (shootDelay <= 0) {
                 shootDelay = randomShootDelay(gun.type.getShootDelay());
                 entity.state = EnumSoldierState.SHOOTING;

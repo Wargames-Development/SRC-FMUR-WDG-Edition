@@ -329,6 +329,8 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
             lines.add("\u00a7o" + type.packName);
         }
         addDescriptionLines(lines);
+        if (player != null && player.worldObj != null && !type.canFireIn(player.worldObj.provider))
+            lines.add(EnumChatFormatting.RED + "Cannot fire in this dimension");
 
         if (FlansMod.showItemDescriptions) {
             // Reveal all the gun stats when holding down the sneak key
@@ -507,7 +509,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                         ItemStack offHandGunStack = player.inventory.getStackInSlot(data.offHandGunSlot - 1);
                         if (offHandGunStack != null && offHandGunStack.getItem() instanceof ItemGun) {
                             GunType offHandGunType = ((ItemGun) offHandGunStack.getItem()).type;
-                            if (offHandGunType.usableByPlayers) {
+                            if (offHandGunType.usableByPlayers && offHandGunType.canFireIn(world.provider)) {
                                 //If we are using a burst mode gun, and there is burst left to be done, try to do it
                                 if (offHandGunType.getFireMode(offHandGunStack) == EnumFireMode.BURST && data.burstRoundsRemainingLeft > 0) {
                                     refreshGunFireAim(player, true, false);
@@ -551,7 +553,7 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                 }
 
                 //--------------------------------- Main hand item ---------------------------------------------
-                if (type.usableByPlayers) {
+                if (type.usableByPlayers && type.canFireIn(world.provider)) {
                     //If we are using a burst mode gun, and there is burst left to be done, try to do it
                     if (type.getFireMode(itemstack) == EnumFireMode.BURST && data.burstRoundsRemainingRight > 0) {
                         refreshGunFireAim(player, false, false);
@@ -932,6 +934,10 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                 return;
             }
 
+            // Switching from a held automatic to a blocked semi-auto skips tryToShoot and the client release.
+            if ((data.isShootingRight || data.burstRoundsRemainingRight > 0) && !type.canFireIn(world.provider))
+                stopFiring(data, false);
+
             //Right hand gun - main gun
             if (type.getFireMode(itemstack) == EnumFireMode.BURST && data.burstRoundsRemainingRight > 0) {
                 player.inventory.setInventorySlotContents(player.inventory.currentItem, tryToShoot(itemstack, type, world, player, false));
@@ -965,6 +971,8 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
                 if (offHandGunStack != null && offHandGunStack.getItem() instanceof ItemGun) {
                     GunType offHandGunType = ((ItemGun) offHandGunStack.getItem()).type;
 
+                    if ((data.isShootingLeft || data.burstRoundsRemainingLeft > 0) && !offHandGunType.canFireIn(world.provider))
+                        stopFiring(data, true);
                     if (offHandGunType.getFireMode(offHandGunStack) == EnumFireMode.BURST && data.burstRoundsRemainingLeft > 0) {
                         player.inventory.setInventorySlotContents(data.offHandGunSlot - 1, tryToShoot(offHandGunStack, offHandGunType, world, player, true));
                     }
@@ -1308,10 +1316,14 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
             //Drivers can't shoot
             if (player.ridingEntity != null)
                 return;
-            ItemStack firingStack = left && data.offHandGunSlot > 0
-                    ? player.inventory.getStackInSlot(data.offHandGunSlot - 1) : stack;
+            boolean offHand = left && data.offHandGunSlot > 0;
+            ItemStack firingStack = offHand ? player.inventory.getStackInSlot(data.offHandGunSlot - 1) : stack;
             if (isShooting && firingStack != null && firingStack.getItem() instanceof ItemGun) {
                 ItemGun firingGun = (ItemGun) firingStack.getItem();
+                if (!firingGun.type.canFireIn(player.worldObj.provider)) {
+                    stopFiring(data, offHand);
+                    return;
+                }
                 if (firingGun.type.getNumAmmoItemsInGun(firingStack) > 1) {
                     EnumFireMode mode = firingGun.type.getFireMode(firingStack);
                     boolean continuous = mode == EnumFireMode.FULLAUTO || mode == EnumFireMode.MINIGUN;
@@ -1359,6 +1371,16 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
         }
     }
 
+    private static void stopFiring(PlayerData data, boolean left) {
+        if (left) {
+            data.isShootingLeft = false;
+            data.burstRoundsRemainingLeft = 0;
+        } else {
+            data.isShootingRight = false;
+            data.burstRoundsRemainingRight = 0;
+        }
+    }
+
     public ItemStack tryToShoot(ItemStack gunStack, GunType gunType, World world, EntityPlayerMP entityplayer, boolean left) {
         return tryToShoot(gunStack, gunType, world, entityplayer, left, null);
     }
@@ -1369,6 +1391,11 @@ public class ItemGun extends Item implements IPaintableItem, IGunboxDescriptiona
         if (data == null || !entityplayer.isEntityAlive()) {
             if (data != null)
                 data.stopShooting();
+            return gunStack;
+        }
+        // Held and delayed shots can outlive the original fire packet or a dimension change.
+        if (!gunType.canFireIn(entityplayer.worldObj.provider)) {
+            stopFiring(data, left);
             return gunStack;
         }
         sprinting = entityplayer.isSprinting();

@@ -23,6 +23,7 @@ import net.minecraft.item.EnumAction;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.world.WorldProvider;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -635,6 +636,21 @@ public class GunType extends PaintableType implements IScope, IMarkable {
      */
     public static GunType getGun(String s) {
         return guns.get(s);
+    }
+
+    public boolean canFireIn(WorldProvider provider) {
+        // Both the standalone and merged BFMC packs use these short names.
+        if (!"m4a1PrototypeLaser".equals(shortName) && !"m4a1IntegratedPulse".equals(shortName))
+            return true;
+        if (provider == null || provider.dimensionId == 0 || provider.dimensionId == -1 || provider.dimensionId == 1)
+            return false;
+
+        // Laythe's ID is configurable. Keep NTM optional and ignore local air in sealed rooms.
+        for (Class<?> type = provider.getClass(); type != WorldProvider.class; type = type.getSuperclass()) {
+            if ("com.hbm.dim.laythe.WorldProviderLaythe".equals(type.getName()))
+                return false;
+        }
+        return true;
     }
 
     @Override
