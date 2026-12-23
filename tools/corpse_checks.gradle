@@ -1,0 +1,17 @@
+// Run with bash gradlew --offline -I tools/corpse_checks.gradle corpseChecks
+gradle.projectsEvaluated {
+    def p = gradle.rootProject
+    def compileChecks = p.tasks.create('compileCorpseChecks', JavaCompile) {
+        dependsOn p.tasks.classes
+        source = p.fileTree('tools/corpse_checks') { include '*.java' }
+        classpath = p.sourceSets.main.runtimeClasspath
+        destinationDir = p.file('build/corpse-checks/classes')
+        sourceCompatibility = targetCompatibility = '1.8'
+    }
+    p.tasks.create('corpseChecks', JavaExec) {
+        dependsOn compileChecks
+        classpath = p.files(compileChecks.destinationDir) + p.sourceSets.main.runtimeClasspath
+        main = 'CorpsePersistenceChecks'
+        workingDir p.file('build/corpse-checks')
+    }
+}

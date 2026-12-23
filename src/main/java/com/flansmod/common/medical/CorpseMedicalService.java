@@ -6,6 +6,9 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 
 import java.util.HashMap;
@@ -27,6 +30,8 @@ public final class CorpseMedicalService {
             return null;
         }
 
+        CorpseRef previous = ACTIVE_CORPSES.get(player.getUniqueID());
+        if (previous != null) previous.awaitingDrops = false;
         EntityCorpse corpse = new EntityCorpse(player.worldObj, player);
         corpse.captureInventory(player);
         corpse.setLocationAndAngles(player.posX, player.posY, player.posZ, player.rotationYaw, 0.0F);
@@ -35,7 +40,8 @@ public final class CorpseMedicalService {
         corpse.motionZ = 0.0D;
 
         if (player.worldObj.spawnEntityInWorld(corpse)) {
-            registerCorpse(corpse);
+            corpse.markDirty();
+            ACTIVE_CORPSES.put(player.getUniqueID(), new CorpseRef(corpse, true));
             return corpse;
         }
 
@@ -46,7 +52,7 @@ public final class CorpseMedicalService {
         if (corpse == null || corpse.getPlayerUuid() == null) {
             return;
         }
-        ACTIVE_CORPSES.put(corpse.getPlayerUuid(), new CorpseRef(corpse.dimension, corpse.getEntityId()));
+        ACTIVE_CORPSES.put(corpse.getPlayerUuid(), new CorpseRef(corpse, false));
     }
 
     public static void unregisterCorpse(EntityCorpse corpse) {
@@ -110,12 +116,43 @@ public final class CorpseMedicalService {
             return;
         }
 
-        EntityCorpse corpse = findCorpse(event.entityPlayer.getUniqueID(), event.entityPlayer.getCommandSenderName());
-        if (corpse != null) {
-            // The corpse captured these stacks before vanilla cleared the player.
-            // An empty drop list is enough for Forge and avoids canceling the
-            // death event on hybrid servers such as Crucible.
-            event.drops.clear();
+        // Only the body spawned for this death can replace vanilla drops. An older body
+        // loaded from disk may belong to the same player but cannot hold these items.
+        EntityPlayer player = event.entityPlayer;
+        CorpseRef ref = ACTIVE_CORPSES.get(player.getUniqueID());
+        if (ref == null || !ref.awaitingDrops) return;
+        ref.awaitingDrops = false;
+        EntityCorpse corpse = ref.resolve(player.worldObj, player.getUniqueID());
+        if (corpse == null || corpse.getOwner() != player) return;
+        ref.saveWithPlayer = true;
+        // Keep the event uncancelled for Crucible.
+        event.drops.clear();
+    }
+
+    // Logout and autosave can persist an empty player inventory well before the next
+    // world save. Queue the death chunk once through the world's existing writer.
+    public static void savePendingCorpse(EntityPlayer player) {
+        UUID uuid = player.getUniqueID();
+        CorpseRef ref = ACTIVE_CORPSES.get(uuid);
+        if (ref == null || !ref.saveWithPlayer) return;
+
+        World world = player.worldObj;
+        if (world == null || world.provider.dimensionId != ref.dimension) world = DimensionManager.getWorld(ref.dimension);
+        EntityCorpse corpse = ref.resolve(world, uuid);
+        if (corpse == null || !corpse.addedToChunk || !(world.getChunkProvider() instanceof ChunkProviderServer)) return;
+        ChunkProviderServer provider = (ChunkProviderServer) world.getChunkProvider();
+        if (!provider.canSave() || provider.currentChunkLoader == null
+                || !provider.chunkExists(corpse.chunkCoordX, corpse.chunkCoordZ)) return;
+
+        ref.saveWithPlayer = false;
+        Chunk chunk = world.getChunkFromChunkCoords(corpse.chunkCoordX, corpse.chunkCoordZ);
+        if (!chunk.isModified) return;
+        try {
+            // Leave the dirty flag intact for the normal world save.
+            provider.currentChunkLoader.saveChunk(world, chunk);
+        } catch (Exception e) {
+            ref.saveWithPlayer = true;
+            FlansMod.logger.warn("Failed to queue corpse chunk save for " + uuid, e);
         }
     }
 
@@ -129,39 +166,24 @@ public final class CorpseMedicalService {
         return playerName != null && corpse.getPlayerName() != null && playerName.equalsIgnoreCase(corpse.getPlayerName());
     }
 
-    private static EntityCorpse findCorpse(UUID playerUuid, String playerName) {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null || server.worldServers == null) {
-            return null;
-        }
-
-        CorpseRef registered = playerUuid == null ? null : ACTIVE_CORPSES.get(playerUuid);
-        if (registered != null) {
-            World world = server.worldServerForDimension(registered.dimension);
-            Entity entity = world == null ? null : world.getEntityByID(registered.entityId);
-            if (entity instanceof EntityCorpse && !entity.isDead) return (EntityCorpse) entity;
-        }
-
-        for (World world : server.worldServers) {
-            if (world == null || world.isRemote) {
-                continue;
-            }
-            for (Object object : world.loadedEntityList) {
-                if (object instanceof EntityCorpse && corpseMatches((EntityCorpse) object, playerUuid, playerName)) {
-                    return (EntityCorpse) object;
-                }
-            }
-        }
-        return null;
-    }
-
     private static final class CorpseRef {
         private final int dimension;
         private final int entityId;
+        private boolean awaitingDrops;
+        private boolean saveWithPlayer;
 
-        private CorpseRef(int dimension, int entityId) {
-            this.dimension = dimension;
-            this.entityId = entityId;
+        private CorpseRef(EntityCorpse corpse, boolean awaitingDrops) {
+            this.dimension = corpse.dimension;
+            this.entityId = corpse.getEntityId();
+            this.awaitingDrops = awaitingDrops;
+        }
+
+        private EntityCorpse resolve(World world, UUID playerUuid) {
+            if (world == null || world.isRemote || world.provider.dimensionId != dimension) return null;
+            Entity entity = world.getEntityByID(entityId);
+            if (!(entity instanceof EntityCorpse) || entity.isDead) return null;
+            EntityCorpse corpse = (EntityCorpse) entity;
+            return playerUuid.equals(corpse.getPlayerUuid()) ? corpse : null;
         }
     }
 }

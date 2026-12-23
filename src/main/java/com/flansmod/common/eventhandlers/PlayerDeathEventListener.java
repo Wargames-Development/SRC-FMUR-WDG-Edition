@@ -8,6 +8,7 @@ import com.flansmod.common.mob.EntityCorpse;
 import com.flansmod.common.mob.EntitySoldier;
 import com.flansmod.common.network.PacketKillMessage;
 import com.flansmod.common.types.InfoType;
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import net.minecraft.entity.Entity;
@@ -16,6 +17,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
 
 @SuppressWarnings("unused")
@@ -69,6 +71,13 @@ public class PlayerDeathEventListener {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onPlayerDrops(PlayerDropsEvent event) {
         CorpseMedicalService.captureDeathDrops(event);
+    }
+
+    @SubscribeEvent
+    public void onPlayerSave(PlayerEvent.SaveToFile event) {
+        if (FMLCommonHandler.instance().getEffectiveSide().isServer()) {
+            CorpseMedicalService.savePendingCorpse(event.entityPlayer);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

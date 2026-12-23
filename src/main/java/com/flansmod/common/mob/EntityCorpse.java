@@ -41,14 +41,17 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
     public static final float MAX_HEALTH = 20F;
     private float lastDamage;
     public int hurtTime;
-    private long expiresAtMillis;
+    private long expiresAtWorldTick;
 
     public EntityCorpse(World world) {
         super(world);
         renderDistanceWeight = 100D;
         ignoreFrustumCheck = true;
         setSize(0.6F, 0.3F);
-        expiresAtMillis = System.currentTimeMillis() + Math.max(1, FlansMod.corpseLifetimeSeconds) * 1000L;
+        // Total world time advances while the chunk is unloaded and pauses while the server is down.
+        if (world != null && !world.isRemote) {
+            expiresAtWorldTick = world.getTotalWorldTime() + Math.max(1, FlansMod.corpseLifetimeSeconds) * 20L;
+        }
     }
 
     public EntityCorpse(World world, EntityPlayer player) {
@@ -58,7 +61,6 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
         this.playerDisplayName = player.getDisplayName();
         this.playerUuid = player.getUniqueID();
         this.scoreboardTeamName = player.getTeam() != null ? player.getTeam().getRegisteredName() : "";
-        this.expiresAtMillis = System.currentTimeMillis() + Math.max(1, FlansMod.corpseLifetimeSeconds) * 1000L;
 
         this.headRotationX = (float) (Math.random() * 30 - 15);
         this.headRotationY = (float) (Math.random() * 360 - 180);
@@ -100,7 +102,7 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
             }
         }
 
-        if (!worldObj.isRemote && (getHealth() <= 0F || System.currentTimeMillis() >= expiresAtMillis)) {
+        if (!worldObj.isRemote && (getHealth() <= 0F || worldObj.getTotalWorldTime() >= expiresAtWorldTick)) {
             expireAndDropInventory();
             return;
         }
@@ -137,8 +139,17 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
         float health = nbt.hasKey("Health") ? nbt.getFloat("Health")
                 : MAX_HEALTH * (1F - Math.min(3, Math.max(0, nbt.getInteger("ShotCount"))) / 3F);
         dataWatcher.updateObject(14, Float.isFinite(health) ? Math.max(0F, Math.min(MAX_HEALTH, health)) : MAX_HEALTH);
-        expiresAtMillis = nbt.hasKey("ExpiresAtMillis") ? nbt.getLong("ExpiresAtMillis")
-                : System.currentTimeMillis() + Math.max(1, FlansMod.corpseLifetimeSeconds) * 1000L;
+        if (nbt.hasKey("ExpiresAtWorldTick", 4)) {
+            expiresAtWorldTick = nbt.getLong("ExpiresAtWorldTick");
+            // A crash can leave level.dat older than the saved death chunk.
+            long savedAt = nbt.getLong("CorpseSavedAtWorldTick");
+            long now = worldObj.getTotalWorldTime();
+            if (now < savedAt) expiresAtWorldTick -= savedAt - now;
+        } else if (nbt.hasKey("ExpiresAtMillis", 4)) {
+            // Legacy saves only recorded a wall-clock deadline. Never refresh an expired body.
+            long remainingMillis = Math.max(0L, nbt.getLong("ExpiresAtMillis") - System.currentTimeMillis());
+            expiresAtWorldTick = worldObj.getTotalWorldTime() + (remainingMillis + 49L) / 50L;
+        }
 
         headRotationX = nbt.getFloat("HeadRotationX");
         headRotationY = nbt.getFloat("HeadRotationY");
@@ -178,7 +189,12 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
         nbt.setTag("StoredInventory", inventoryTags);
         nbt.setBoolean("InventoryReleased", inventoryReleased);
         nbt.setFloat("Health", getHealth());
-        nbt.setLong("ExpiresAtMillis", expiresAtMillis);
+        long now = worldObj.getTotalWorldTime();
+        nbt.setLong("CorpseSavedAtWorldTick", now);
+        nbt.setLong("ExpiresAtWorldTick", expiresAtWorldTick);
+        // Keep the old key readable by earlier FMUR builds.
+        long remainingTicks = Math.max(0L, expiresAtWorldTick - now);
+        nbt.setLong("ExpiresAtMillis", System.currentTimeMillis() + remainingTicks * 50L);
 
         nbt.setFloat("HeadRotationX", headRotationX);
         nbt.setFloat("HeadRotationY", headRotationY);
@@ -230,6 +246,7 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
         lastDamage = amount;
         dataWatcher.updateObject(14, Math.max(0F, getHealth() - damage));
         if (getHealth() <= 0F) expireAndDropInventory();
+        else markDirty();
         return true;
     }
 
@@ -263,6 +280,7 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
     public void setDead() {
         super.setDead();
         if (worldObj != null && !worldObj.isRemote) {
+            markDirty();
             CorpseMedicalService.unregisterCorpse(this);
         }
     }
@@ -481,23 +499,30 @@ public class EntityCorpse extends Entity implements IEntityAdditionalSpawnData, 
     @Override public ItemStack decrStackSize(int slot, int amount) {
         ItemStack stack = getStackInSlot(slot);
         if (stack == null) return null;
-        if (stack.stackSize <= amount) { storedInventory[slot] = null; return stack; }
+        if (stack.stackSize <= amount) return getStackInSlotOnClosing(slot);
         ItemStack taken = stack.splitStack(amount);
-        if (stack.stackSize <= 0) storedInventory[slot] = null;
+        markDirty();
         return taken;
     }
     @Override public ItemStack getStackInSlotOnClosing(int slot) {
         ItemStack stack = getStackInSlot(slot);
-        if (stack != null) storedInventory[slot] = null;
+        if (stack != null) setInventorySlotContents(slot, null);
         return stack;
     }
     @Override public void setInventorySlotContents(int slot, ItemStack stack) {
-        if (slot >= 0 && slot < storedInventory.length) storedInventory[slot] = stack;
+        if (slot < 0 || slot >= storedInventory.length) return;
+        storedInventory[slot] = stack;
+        markDirty();
     }
     @Override public String getInventoryName() { return getPlayerDisplayName() + "'s body"; }
     @Override public boolean hasCustomInventoryName() { return true; }
     @Override public int getInventoryStackLimit() { return 64; }
-    @Override public void markDirty() { }
+    @Override public void markDirty() {
+        // Forge can skip even a full save if this chunk was already saved or loaded this tick.
+        if (addedToChunk && !worldObj.isRemote && worldObj.getChunkProvider().chunkExists(chunkCoordX, chunkCoordZ)) {
+            worldObj.getChunkFromChunkCoords(chunkCoordX, chunkCoordZ).setChunkModified();
+        }
+    }
     @Override public boolean isUseableByPlayer(EntityPlayer player) { return !isDead && player.getDistanceSqToEntity(this) <= 64.0D; }
     @Override public void openInventory() { }
     @Override public void closeInventory() { }

@@ -979,7 +979,7 @@ public class FlansMod {
         showMuzzleFlashParticlesDefault = configFile.getBoolean("Muzzle Flash Particles Default (Synced)", "Gameplay Settings (synced)", showMuzzleFlashParticlesDefault, "Enable muzzle flash particles by default. Gun configs can override.");
         showFlashesWhenWounded = configFile.getBoolean("Flashes when player wounded (Synced)", "Gameplay Settings (synced)", showFlashesWhenWounded, "Should show red overlay when player has been wounded?");
         playerCorpsesEnabled = configFile.getBoolean("Enable player corpses", "Gameplay Settings (synced)", playerCorpsesEnabled, "Store a dead player's items in a lootable body.");
-        corpseLifetimeSeconds = configFile.getInt("Corpse lifetime seconds", "Gameplay Settings (synced)", corpseLifetimeSeconds, 1, 600, "Seconds before a body drops its remaining items.");
+        corpseLifetimeSeconds = configFile.getInt("Corpse lifetime seconds", "Gameplay Settings (synced)", corpseLifetimeSeconds, 1, 600, "Seconds of world time (20 ticks each) before a body drops its remaining items. Server downtime pauses the timer.");
 
         //Client Side Settings
         armsEnable = configFile.getBoolean("Enable Arms", Configuration.CATEGORY_GENERAL, armsEnable, "Enable arms rendering");
@@ -1042,7 +1042,7 @@ public class FlansMod {
         showMuzzleFlashParticlesDefault = configFile.getBoolean("Muzzle Flash Particles Default", "Gameplay Settings (synced)", showMuzzleFlashParticlesDefault, "Enable muzzle flash particles by default. Gun configs can override.");
         showFlashesWhenWounded = configFile.getBoolean("Flashes when player wounded (Synced)", "Gameplay Settings (synced)", showFlashesWhenWounded, "Should show red overlay when player has been wounded?");
         playerCorpsesEnabled = configFile.getBoolean("Enable player corpses", "Gameplay Settings (synced)", playerCorpsesEnabled, "Store a dead player's items in a lootable body.");
-        corpseLifetimeSeconds = configFile.getInt("Corpse lifetime seconds", "Gameplay Settings (synced)", corpseLifetimeSeconds, 1, 600, "Seconds before a body drops its remaining items.");
+        corpseLifetimeSeconds = configFile.getInt("Corpse lifetime seconds", "Gameplay Settings (synced)", corpseLifetimeSeconds, 1, 600, "Seconds of world time (20 ticks each) before a body drops its remaining items. Server downtime pauses the timer.");
 
         //Client Side Settings
         armsEnable = configFile.getBoolean("Enable Arms", Configuration.CATEGORY_GENERAL, armsEnable, "Enable arms rendering");
