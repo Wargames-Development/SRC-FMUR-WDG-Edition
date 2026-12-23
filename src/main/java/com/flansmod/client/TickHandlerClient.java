@@ -70,6 +70,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
+import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType;
@@ -1408,6 +1409,20 @@ public class TickHandlerClient implements IResourceManagerReloadListener {
     public void filterScopeMarkers(RenderGameOverlayEvent.Pre event) {
         if (event.type == ElementType.HELMET) {
             MCHeliScopeMarkerCompat.hidePrimaryMarkersBehindScope(Minecraft.getMinecraft());
+        }
+    }
+
+    @SubscribeEvent
+    public void renderNightVisionFog(EntityViewRenderEvent.RenderFogEvent event) {
+        Minecraft minecraft = Minecraft.getMinecraft();
+        if (event.fogMode < 0 || event.entity != minecraft.thePlayer
+                || NightVisionGogglesEffect.getIntensity(minecraft, (float) event.renderPartialTicks) <= 0F) {
+            return;
+        }
+        // Delay only normal terrain fog. Keep the fade at the chunk boundary
+        // and leave dimension-specific fog and other renderers' overrides intact.
+        if (GL11.glGetFloat(GL11.GL_FOG_START) == event.farPlaneDistance * 0.75F) {
+            GL11.glFogf(GL11.GL_FOG_START, event.farPlaneDistance * 0.90F);
         }
     }
 

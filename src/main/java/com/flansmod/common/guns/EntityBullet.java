@@ -54,6 +54,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.*;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -799,6 +800,29 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
         }
     }
 
+    private boolean isLeafHit(MovingObjectPosition hit) {
+        int x = hit.blockX, y = hit.blockY, z = hit.blockZ;
+        Block block = worldObj.getBlock(x, y, z);
+        if (block.getMaterial() == Material.leaves || block.isLeaves(worldObj, x, y, z)) {
+            return true;
+        }
+
+        // Some mods only identify leaves by their item. Match metadata without
+        // allocating an ItemStack or treating every variant of a block as leaves.
+        Item item = Item.getItemFromBlock(block);
+        if (item == null) return false;
+        List<ItemStack> leaves = OreDictionary.getOres("treeLeaves", false);
+        for (int i = 0; i < leaves.size(); i++) {
+            ItemStack entry = leaves.get(i);
+            if (entry.getItem() != item) continue;
+            int meta = entry.getItemDamage();
+            if (meta == OreDictionary.WILDCARD_VALUE || meta == worldObj.getBlockMetadata(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private float getBlockPenetrationCost(Block block, Material material) {
         if (material == Material.glass) {
             return GLASS_PENETRATION_COST;
@@ -1218,8 +1242,11 @@ public class EntityBullet extends EntityShootable implements IEntityAdditionalSp
         Vec3 nextPosVec = Vec3.createVectorHelper(posX + motionX, posY + motionY, posZ + motionZ);
 
         ArrayList<MovingObjectPosition> rayTraceHits = FlansModRaytracer.rayTraceAllBlocks(worldObj, posVec, nextPosVec, false, true, true);
-        if (rayTraceHits != null) {
+        if (rayTraceHits != null && !rayTraceHits.isEmpty()) {
+            boolean ignoreLeaves = isOrdinaryBallisticRound();
             for (MovingObjectPosition hit : rayTraceHits) {
+                // Skip the impact entirely, even for rounds with no penetration budget.
+                if (ignoreLeaves && isLeafHit(hit)) continue;
                 //Calculate the lambda value of the intercept
                 posVec = Vec3.createVectorHelper(posX, posY, posZ);
                 Vec3 hitVec = posVec.subtract(hit.hitVec);

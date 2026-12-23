@@ -56,6 +56,12 @@ import static com.flansmod.client.FlansModClient.zoomProgress;
 
 public class RenderGun implements IItemRenderer {
     private static final float ADS_SIGHT_SWAY_LIMIT_DEGREES = 0.1F;
+    // First-person slide/rail tops in post-flip model pixels. These four
+    // legacy mounts are either at the origin or inside the frame.
+    private static final Vector3f NP22_DOT_MOUNT = new Vector3f(12F / 16F, 52.2F / 16F, 0F);
+    private static final Vector3f QSZ92_DOT_MOUNT = new Vector3f(24F / 16F, 51.75F / 16F, 0F);
+    private static final Vector3f M93R_DOT_MOUNT = new Vector3f(30F / 16F, 112.75F / 16F, 0.17F / 16F);
+    private static final Vector3f MAGNUM_DOT_MOUNT = new Vector3f(89F / 16F, 136F / 16F, 0F);
     /** Produces the configured PiP lens diameter at full ADS. */
     private static final float PIP_TARGET_LENS_NDC_RADIUS =
             ThermalScopeEffect.MODEL_SCOPE_LENS_DIAMETER_FRACTION;
@@ -403,14 +409,21 @@ public class RenderGun implements IItemRenderer {
 
                     //应用鼠标偏移
                     Matrix4f beforeSway = null;
-                    if (!offHand && scope == FlansModClient.currentScope
+                    boolean trackDot = !offHand && scope == FlansModClient.currentScope
                             && scope.getDotOverlayTexture() != null
-                            && !ThermalScopeEffect.usesModelScopeLens(scope)) {
+                            && !ThermalScopeEffect.usesModelScopeLens(scope);
+                    // The active scope clears before the zoom-out animation ends.
+                    Vector3f dotMount = !offHand && actualZoomProgress > 0.7F
+                            ? pistolDotMount(gunType, model, scope) : null;
+                    if (trackDot || dotMount != null) {
                         MODELVIEW_BUFFER.clear();
                         GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, MODELVIEW_BUFFER);
                         beforeSway = new Matrix4f();
                         beforeSway.load(MODELVIEW_BUFFER);
-                        beforeSway = Matrix4f.invert(beforeSway, beforeSway);
+                        if (dotMount != null) {
+                            alignPistolDot(beforeSway, gunType, model, (AttachmentType) scope, dotMount, actualZoomProgress);
+                        }
+                        beforeSway = trackDot ? Matrix4f.invert(beforeSway, beforeSway) : null;
                     }
                     GL11.glRotatef(mouseOffsetX, 0.0F, 1.0F, 0.0F);
                     GL11.glRotatef(mouseOffsetY, 0.0F, 0.0F, 1.0F);
@@ -1451,6 +1464,65 @@ public class RenderGun implements IItemRenderer {
         }
     }
 
+    private static Vector3f pistolDotMount(GunType gun, ModelGun model, IScope scope) {
+        if (!(scope instanceof AttachmentType) || gun.modelString == null) return null;
+        AttachmentType sight = (AttachmentType) scope;
+        if (sight.pictureInPicture || sight.getDotOverlayTexture() == null || sight.model == null
+                || sight.model.reticleLensOutline == null || sight.model.reticleLensOutline.length < 6) return null;
+        // Several rifles also use PISTOL_CLIP, and the NP22 uses CUSTOM.
+        switch (gun.modelString) {
+            case "BFMCpack.NP22": return NP22_DOT_MOUNT;
+            case "BFMCpack.QSZ92": return QSZ92_DOT_MOUNT;
+            case "BFMCpack.M93R": return M93R_DOT_MOUNT;
+            case "BFMCpack.44Magnum": return MAGNUM_DOT_MOUNT;
+            case "BFMCpack.G17":
+            case "BFMCpack.G18":
+            case "BFMCpack.M9":
+            case "BFMCpack.M45A1":
+            case "BFMCpack.MP443":
+            case "BFMCpack.APS":
+            case "BFMCpack.Compact45":
+            case "BFMCpack.J941":
+            case "BFMCpack.DEAGLE44":
+            case "BFMCpack.NRP357":
+            case "lolipk.SWM327":
+                return model.scopeAttachPoint;
+            default: return null;
+        }
+    }
+
+    private static void alignPistolDot(Matrix4f view, GunType gun, ModelGun model, AttachmentType sight,
+                                       Vector3f mount, float zoom) {
+        ModelAttachment optic = sight.model;
+        float[] outline = optic.reticleLensOutline;
+        float low = outline[0], high = low, left = outline[1], right = left;
+        for (int i = 2; i + 1 < outline.length; i += 2) {
+            low = Math.min(low, outline[i]);
+            high = Math.max(high, outline[i]);
+            left = Math.min(left, outline[i + 1]);
+            right = Math.max(right, outline[i + 1]);
+        }
+        float scale = sight.modelScale / 16F;
+        float x = mount.x * gun.modelScale + optic.reticleLensX * scale;
+        float y = mount.y * gun.modelScale + (low + high) * 0.5F * scale;
+        float z = mount.z * gun.modelScale + (left + right) * 0.5F * scale;
+        // Include the attachment translation applied later in renderGun.
+        if (model.gunOffset != 0F || optic.renderOffset != 0F || optic.coSightRenderOffset != 0F) {
+            x += (model.gunOffsetX + optic.renderOffsetX) * zoom / 16F;
+            y += (model.gunOffset - optic.renderOffset - (FlansMod.coSight ? optic.coSightRenderOffset : 0F)) * zoom / 16F;
+            z += model.gunOffsetZ * zoom / 16F;
+        }
+        // Move the neutral aperture to the eye axis before sway and recoil.
+        // Preserve pistol eye relief and the original sight's angular size.
+        float progress = scopeAlignmentProgress(zoom);
+        view.m30 -= (view.m00 * x + view.m10 * y + view.m20 * z + view.m30) * progress;
+        view.m31 -= (view.m01 * x + view.m11 * y + view.m21 * z + view.m31) * progress;
+        MODELVIEW_BUFFER.clear();
+        view.store(MODELVIEW_BUFFER);
+        MODELVIEW_BUFFER.flip();
+        GL11.glLoadMatrix(MODELVIEW_BUFFER);
+    }
+
     private void captureDotReticle(GunType gunType, ModelGun model, IScope scope) {
         MODELVIEW_BUFFER.clear();
         PROJECTION_BUFFER.clear();
@@ -1460,7 +1532,8 @@ public class RenderGun implements IItemRenderer {
         view.load(MODELVIEW_BUFFER);
         Matrix4f projection = new Matrix4f();
         projection.load(PROJECTION_BUFFER);
-        Vector3f mount = model.scopeAttachPoint;
+        Vector3f mount = pistolDotMount(gunType, model, scope);
+        if (mount == null) mount = model.scopeAttachPoint;
         Vector4f eye = Matrix4f.transform(view, new Vector4f(
                 mount == null ? 0F : mount.x * gunType.modelScale,
                 mount == null ? 0F : mount.y * gunType.modelScale,
@@ -1575,6 +1648,10 @@ public class RenderGun implements IItemRenderer {
             {
                 Vector3f scopeMount = rtype == ItemRenderType.EQUIPPED && model.thirdPersonScopeAttachPoint != null
                         ? model.thirdPersonScopeAttachPoint : model.scopeAttachPoint;
+                if (rtype == ItemRenderType.EQUIPPED_FIRST_PERSON) {
+                    Vector3f dotMount = pistolDotMount(gunType, model, scopeAttachment);
+                    if (dotMount != null) scopeMount = dotMount;
+                }
                 preRenderAttachment(scopeAttachment, scopeItemStack, scopeMount, gunType, f);
 
                 //TODO

@@ -32,7 +32,6 @@ public final class NightVisionGogglesEffect {
             "#version 120\n" +
             "uniform sampler2D sceneTexture;\n" +
             "uniform vec2 resolution;\n" +
-            "uniform float elapsedTime;\n" +
             "uniform float intensity;\n" +
             "uniform float blackLevel;\n" +
             "uniform float whitePhosphor;\n" +
@@ -42,14 +41,6 @@ public final class NightVisionGogglesEffect {
             "varying vec2 textureCoordinate;\n" +
             "float luminance(vec3 color) {\n" +
             "    return dot(color, vec3(0.2126, 0.7152, 0.0722));\n" +
-            "}\n" +
-            "float randomNoise(vec2 coordinate) {\n" +
-            "    return fract(sin(dot(coordinate, vec2(12.9898, 78.233))) * 43758.5453);\n" +
-            "}\n" +
-            "float temporalNoise(vec3 coordinate) {\n" +
-            "    coordinate = fract(coordinate * 0.1031);\n" +
-            "    coordinate += dot(coordinate, coordinate.yzx + 33.33);\n" +
-            "    return fract((coordinate.x + coordinate.y) * coordinate.z);\n" +
             "}\n" +
             "float tubeDistance(vec2 uv, float aspect) {\n" +
             "    vec2 point = uv - vec2(0.5);\n" +
@@ -75,22 +66,14 @@ public final class NightVisionGogglesEffect {
             "    float intensified = pow(clamp(light, 0.0, 1.0), 0.65);\n" +
             "    intensified = blackLevel + (1.0 - blackLevel) * intensified;\n" +
             "    float whiteProfile = clamp(whitePhosphor, 0.0, 1.0);\n" +
-            "    float whiteContrast = smoothstep(0.035, 0.90, intensified);\n" +
-            "    intensified = mix(intensified, whiteContrast, whiteProfile * 0.42);\n" +
-            "    float animationFrame = floor(elapsedTime * 24.0);\n" +
-            "    vec2 fineCell = floor(gl_FragCoord.xy);\n" +
-            "    float fineGrain = temporalNoise(vec3(fineCell, animationFrame));\n" +
-            "    fineGrain += temporalNoise(vec3(fineCell.yx + vec2(19.0, 73.0), animationFrame + 47.0));\n" +
-            "    fineGrain -= 1.0;\n" +
-            "    float coarseGrain = temporalNoise(vec3(floor(gl_FragCoord.xy / 2.0), animationFrame + 93.0)) - 0.5;\n" +
-            "    float grainStrength = mix(0.0675, 0.0225, smoothstep(0.04, 0.70, light));\n" +
-            "    intensified += fineGrain * grainStrength + coarseGrain * 0.018;\n" +
+            "    float contrast = smoothstep(0.035, 0.95, intensified);\n" +
+            "    intensified = mix(intensified, contrast, 0.25 + whiteProfile * 0.17);\n" +
             // Late PiP samples lens UVs, but goggles remain fixed to the screen.
             "    vec2 tubeUv = renderPass == 2 ? gl_FragCoord.xy / resolution : uv;\n" +
             "    float distanceToTube = tubeDistance(tubeUv, aspect);\n" +
             "    float lensFalloff = 1.0 - 0.43 * smoothstep(0.05, 0.39, distanceToTube);\n" +
-            "    vec3 phosphorColor = mix(vec3(0.13, 0.57, 0.245), vec3(0.56, 0.76, 0.86), whiteProfile);\n" +
-            "    phosphorColor = mix(phosphorColor, vec3(1.0, 0.58, 0.12), amberPhosphor);\n" +
+            "    vec3 phosphorColor = mix(vec3(0.34, 0.61, 0.41), vec3(0.65, 0.75, 0.80), whiteProfile);\n" +
+            "    phosphorColor = mix(phosphorColor, vec3(0.85, 0.63, 0.35), amberPhosphor);\n" +
             "    vec3 phosphor = intensified * phosphorColor;\n" +
             "    phosphor *= lensFalloff;\n" +
             "    vec3 color = mix(scene, clamp(phosphor, 0.0, 1.0), intensity);\n" +
@@ -101,7 +84,6 @@ public final class NightVisionGogglesEffect {
     private static int shaderProgram = -1;
     private static int sceneTextureUniform = -1;
     private static int resolutionUniform = -1;
-    private static int elapsedTimeUniform = -1;
     private static int intensityUniform = -1;
     private static int blackLevelUniform = -1;
     private static int whitePhosphorUniform = -1;
@@ -112,7 +94,6 @@ public final class NightVisionGogglesEffect {
     private static int captureWidth = -1;
     private static int captureHeight = -1;
     private static boolean shaderUnavailable;
-    private static final long START_TIME = System.nanoTime();
 
     private NightVisionGogglesEffect() {
     }
@@ -258,7 +239,6 @@ public final class NightVisionGogglesEffect {
     private static void cacheUniformLocations() {
         sceneTextureUniform = GL20.glGetUniformLocation(shaderProgram, "sceneTexture");
         resolutionUniform = GL20.glGetUniformLocation(shaderProgram, "resolution");
-        elapsedTimeUniform = GL20.glGetUniformLocation(shaderProgram, "elapsedTime");
         intensityUniform = GL20.glGetUniformLocation(shaderProgram, "intensity");
         blackLevelUniform = GL20.glGetUniformLocation(shaderProgram, "blackLevel");
         whitePhosphorUniform = GL20.glGetUniformLocation(shaderProgram, "whitePhosphor");
@@ -289,11 +269,9 @@ public final class NightVisionGogglesEffect {
         GL20.glUniform1i(sceneTextureUniform, 0);
         GL20.glUniform2f(resolutionUniform,
                 minecraft.displayWidth, minecraft.displayHeight);
-        GL20.glUniform1f(elapsedTimeUniform,
-                (System.nanoTime() - START_TIME) / 1_000_000_000F);
         GL20.glUniform1f(intensityUniform, intensity);
         GL20.glUniform1f(blackLevelUniform,
-                0.45F * (float)Math.sqrt(NightVisionGogglesBrightness.getGamma() / 12F));
+                0.10F * (float)Math.sqrt(NightVisionGogglesBrightness.getGamma() / 12F));
         ItemStack goggles = minecraft.thePlayer == null ? null
                 : PlayerEquipmentInventory.getStack(minecraft.thePlayer,
                 PlayerEquipmentInventory.NIGHT_VISION_SLOT);
@@ -363,14 +341,14 @@ public final class NightVisionGogglesEffect {
                     : PlayerEquipmentInventory.getStack(minecraft.thePlayer,
                     PlayerEquipmentInventory.NIGHT_VISION_SLOT);
             if (ItemNightVisionGoggles.isAmberPhosphor(goggles)) {
-                GL11.glColor4f(1F, 1F - 0.42F * intensity,
-                        1F - 0.88F * intensity, 1F);
+                GL11.glColor4f(1F, 1F - 0.26F * intensity,
+                        1F - 0.59F * intensity, 1F);
             } else if (ItemNightVisionGoggles.isWhitePhosphor(goggles)) {
-                GL11.glColor4f(1F - 0.44F * intensity,
-                        1F - 0.24F * intensity, 1F, 1F);
+                GL11.glColor4f(1F - 0.19F * intensity,
+                        1F - 0.06F * intensity, 1F, 1F);
             } else {
-                GL11.glColor4f(1F - 0.88F * intensity,
-                        1F, 1F - 0.84F * intensity, 1F);
+                GL11.glColor4f(1F - 0.44F * intensity,
+                        1F, 1F - 0.33F * intensity, 1F);
             }
             ScaledResolution scaled = new ScaledResolution(minecraft,
                     minecraft.displayWidth, minecraft.displayHeight);
